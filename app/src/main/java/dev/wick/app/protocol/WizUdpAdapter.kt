@@ -1,0 +1,114 @@
+package dev.wick.app.protocol
+
+import dev.wick.app.domain.CommandResult
+import dev.wick.app.domain.LampForm
+import dev.wick.app.domain.LightAdapter
+import dev.wick.app.domain.LightCommand
+import dev.wick.app.domain.LightDevice
+import dev.wick.app.domain.ProtocolKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.SocketTimeoutException
+
+/**
+ * Direct local-LAN adapter for Philips Smart Wi-Fi (WiZ) bulbs over UDP port 38899.
+ * Zero bridge, zero cloud account, sub-20 ms local response on Wi-Fi.
+ */
+class WizUdpAdapter(
+    private val commandTimeoutMs: Int = 900,
+) : LightAdapter {
+    override val protocol: ProtocolKind = ProtocolKind.WIZ_UDP
+
+    override suspend fun discover(timeoutMs: Int): List<LightDevice> = withContext(Dispatchers.IO) {
+        val found = linkedMapOf<String, LightDevice>()
+        val probe = ProtocolCodec.buildWizGetPilotJson().toByteArray(Charsets.UTF_8)
+        runCatching {
+            DatagramSocket().use { socket ->
+                socket.broadcast = true
+                socket.soTimeout = 250
+                val broadcastAddr = InetAddress.getByName("255.255.255.255")
+                socket.send(DatagramPacket(probe, probe.size, broadcastAddr, ProtocolCodec.WIZ_UDP_PORT))
+
+                val deadline = System.currentTimeMillis() + timeoutMs
+                val buf = ByteArray(1024)
+                while (System.currentTimeMillis() < deadline) {
+                    try {
+                        val rx = DatagramPacket(buf, buf.size)
+                        socket.receive(rx)
+                        val body = String(rx.data, 0, rx.length, Charsets.UTF_8)
+                        val ip = rx.address.hostAddress ?: continue
+                        val parsed = ProtocolCodec.parseWizPilotResponse(body)
+                        val mac = runCatching {
+                            JSONObject(body).optJSONObject("result")?.optString("mac").orEmpty()
+                        }.getOrDefault("")
+                        found[ip] = LightDevice(
+                            id = "wiz-${mac.ifBlank { ip }}",
+                            name = if (found.isEmpty()) "Ceiling" else "WiZ Light ${found.size + 1}",
+                            room = "Bedroom",
+                            brand = "WiZ",
+                            protocol = ProtocolKind.WIZ_UDP,
+                            form = LampForm.CEILING_DOWNLIGHT,
+                            ipAddress = ip,
+                            macAddress = mac,
+                            isOn = parsed?.power ?: true,
+                            brightness = parsed?.brightness ?: 64,
+                            kelvin = parsed?.kelvin ?: 3000,
+                            isReachable = true,
+                        )
+                    } catch (_: SocketTimeoutException) {
+                        // Continue listening until deadline
+                    }
+                }
+            }
+        }
+        found.values.toList()
+    }
+
+    override suspend fun sendCommand(device: LightDevice, command: LightCommand): CommandResult =
+        withContext(Dispatchers.IO) {
+            val start = System.currentTimeMillis()
+            val payload = ProtocolCodec.buildWizSetPilotJson(command).toByteArray(Charsets.UTF_8)
+            val res = runCatching {
+                DatagramSocket().use { socket ->
+                    socket.soTimeout = commandTimeoutMs
+                    val addr = InetAddress.getByName(device.ipAddress)
+                    socket.send(DatagramPacket(payload, payload.size, addr, ProtocolCodec.WIZ_UDP_PORT))
+                    val buf = ByteArray(512)
+                    val rx = DatagramPacket(buf, buf.size)
+                    socket.receive(rx)
+                    val reply = String(rx.data, 0, rx.length, Charsets.UTF_8)
+                    reply.contains("\"success\":true") || reply.contains("\"result\"")
+                }
+            }
+            val elapsed = System.currentTimeMillis() - start
+            if (res.getOrDefault(false)) {
+                CommandResult(device.id, delivered = true, latencyMs = elapsed)
+            } else {
+                CommandResult(
+                    deviceId = device.id,
+                    delivered = false,
+                    latencyMs = elapsed,
+                    error = res.exceptionOrNull()?.message ?: "No UDP reply from ${device.ipAddress}",
+                )
+            }
+        }
+
+    override suspend fun queryState(device: LightDevice): LightCommand? = withContext(Dispatchers.IO) {
+        val probe = ProtocolCodec.buildWizGetPilotJson().toByteArray(Charsets.UTF_8)
+        runCatching {
+            DatagramSocket().use { socket ->
+                socket.soTimeout = commandTimeoutMs
+                val addr = InetAddress.getByName(device.ipAddress)
+                socket.send(DatagramPacket(probe, probe.size, addr, ProtocolCodec.WIZ_UDP_PORT))
+                val buf = ByteArray(1024)
+                val rx = DatagramPacket(buf, buf.size)
+                socket.receive(rx)
+                ProtocolCodec.parseWizPilotResponse(String(rx.data, 0, rx.length, Charsets.UTF_8))
+            }
+        }.getOrNull()
+    }
+}
