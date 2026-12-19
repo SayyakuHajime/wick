@@ -1,0 +1,2 @@
+-keep class dev.wick.app.widget.** { *; }
+-keep class dev.wick.app.scheduler.** { *; }
