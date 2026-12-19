@@ -1,0 +1,243 @@
+package dev.wick.app.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.wick.app.data.WickRepository
+import dev.wick.app.ui.components.GlassTabItem
+import dev.wick.app.ui.components.GlassTabs
+import dev.wick.app.ui.components.SkyBackground
+import dev.wick.app.ui.components.WickGlyph
+import dev.wick.app.ui.components.WickIcon
+import dev.wick.app.ui.components.springPressable
+import dev.wick.app.ui.theme.wickColors
+import kotlinx.coroutines.delay
+
+private enum class ChildRoute {
+    NONE,
+    BEDROOM,
+    SETTINGS,
+}
+
+private val TopTabs = listOf(
+    GlassTabItem("home", "Home", WickGlyph.HOME),
+    GlassTabItem("routines", "Routines", WickGlyph.ROUTINES),
+    GlassTabItem("widgets", "Widgets", WickGlyph.WIDGETS),
+    GlassTabItem("devices", "Devices", WickGlyph.DEVICES),
+)
+
+@Composable
+fun WickRoot(repository: WickRepository) {
+    val state by repository.state.collectAsState()
+    val repoBanner by repository.bannerMessage.collectAsState()
+    val c = wickColors
+
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var childRoute by remember { mutableStateOf(ChildRoute.NONE) }
+    var toastMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(repoBanner) {
+        if (repoBanner != null) {
+            toastMessage = repoBanner
+            repository.clearBanner()
+        }
+    }
+
+    LaunchedEffect(toastMessage) {
+        if (toastMessage != null) {
+            delay(2400L)
+            toastMessage = null
+        }
+    }
+
+    BackHandler(enabled = childRoute != ChildRoute.NONE) {
+        childRoute = ChildRoute.NONE
+    }
+
+    SkyBackground(modifier = Modifier.fillMaxSize()) {
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+        ) {
+            // Non-blocking Offline Recovery Banner (if LAN unreachable)
+            AnimatedVisibility(
+                visible = state.isOffline,
+                enter = fadeIn() + slideInVertically { -it / 2 },
+                exit = fadeOut() + slideOutVertically { -it / 2 },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(c.tomatoTone.container)
+                        .border(1.dp, c.tomatoTone.border, RoundedCornerShape(18.dp))
+                        .springPressable { repository.retryConnection() }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        WickIcon(glyph = WickGlyph.WIFI_OFF, tint = c.tomatoTone.accent, size = 18.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = "Offline on local Wi-Fi · Tap to retry",
+                            color = c.ink,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    WickIcon(glyph = WickGlyph.REFRESH, tint = c.tomatoTone.accent, size = 16.dp)
+                }
+            }
+
+            // Screen Stage
+            val routeKey = if (childRoute != ChildRoute.NONE) "child_$childRoute" else "tab_$selectedTab"
+            AnimatedContent(
+                targetState = routeKey,
+                modifier = Modifier.weight(1f),
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(140))
+                },
+                label = "wickScreenStage",
+            ) { key ->
+                when (key) {
+                    "child_BEDROOM" -> BedroomScreen(
+                        state = state,
+                        onBack = { childRoute = ChildRoute.NONE },
+                        onTogglePower = { repository.toggleMasterPower() },
+                        onBrightnessChange = { repository.setBrightness(it) },
+                        onKelvinChange = { repository.setKelvin(it) },
+                        onToggleDevice = { repository.toggleDevice(it) },
+                    )
+                    "child_SETTINGS" -> SettingsScreen(
+                        state = state,
+                        onBack = { childRoute = ChildRoute.NONE },
+                        onSelectSkyTheme = { repository.setSkyTheme(it) },
+                        onSelectMotion = { repository.setMotionPreset(it) },
+                        onToggleSolidGlass = { repository.toggleSolidGlass() },
+                        onToggleHaptics = { repository.toggleHaptics() },
+                        onRetryConnection = { repository.retryConnection() },
+                        onToast = { toastMessage = it },
+                    )
+                    "tab_1" -> RoutinesScreen(
+                        state = state,
+                        onToggleRoutine = { repository.toggleRoutine(it) },
+                        onAddRoutine = { repository.addRoutine(it) },
+                    )
+                    "tab_2" -> WidgetsScreen(
+                        state = state,
+                        onSelectSize = { repository.setWidgetSize(it) },
+                        onToggleShortcut = { repository.toggleWidgetShortcut(it) },
+                        onTogglePower = { repository.toggleMasterPower() },
+                        onSelectScene = { repository.applyScene(it) },
+                        onNudge = { repository.nudgeBrightness(it) },
+                        onPinMessage = { toastMessage = it },
+                    )
+                    "tab_3" -> DevicesScreen(
+                        state = state,
+                        onToggleDevice = { repository.toggleDevice(it) },
+                        onScanNearby = { repository.scanNearbyLights() },
+                        onToggleAwayRelay = { repository.toggleAwayRelay() },
+                        onAddDevice = { repository.addDevice(it) },
+                        onUpdateNetwork = { id, ip, tuyaId, tuyaKey ->
+                            repository.updateDeviceNetwork(id, ip, tuyaId, tuyaKey)
+                        },
+                    )
+                    else -> HomeScreen(
+                        state = state,
+                        onOpenSettings = { childRoute = ChildRoute.SETTINGS },
+                        onOpenBedroom = { childRoute = ChildRoute.BEDROOM },
+                        onOpenRoutines = { selectedTab = 1 },
+                        onTogglePower = { repository.toggleMasterPower() },
+                        onSelectScene = { repository.applyScene(it) },
+                        onNudgeBrightness = { repository.nudgeBrightness(it) },
+                        onScrubBrightness = { repository.setBrightness(it) },
+                    )
+                }
+            }
+        }
+
+        // Animated Feedback Toast Pill
+        AnimatedVisibility(
+            visible = toastMessage != null,
+            enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
+            exit = fadeOut(tween(180)) + slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = if (childRoute == ChildRoute.NONE) 92.dp else 24.dp),
+        ) {
+            val msg = toastMessage.orEmpty()
+            Text(
+                text = msg,
+                color = c.actionInk,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(c.actionBg)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
+
+        // Floating Artefact-style Liquid Glass Bottom Dock (top-level tabs only)
+        AnimatedVisibility(
+            visible = childRoute == ChildRoute.NONE,
+            enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
+            exit = fadeOut(tween(150)) + slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            GlassTabs(
+                items = TopTabs,
+                selectedIndex = selectedTab,
+                onSelect = { index ->
+                    selectedTab = index
+                    childRoute = ChildRoute.NONE
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
