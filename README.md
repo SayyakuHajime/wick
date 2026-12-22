@@ -35,16 +35,20 @@ I wanted a lighting app that responds right away over home Wi-Fi, feels calm and
 
 ## Screenshots
 
-<p align="center">
-  <img src="docs/media/screenshots/home.png" alt="Wick Home Screen" width="240" />
-  <img src="docs/media/screenshots/tune-white.png" alt="Wick White & Direct-Drag Dial" width="240" />
-  <img src="docs/media/screenshots/tune-color.png" alt="Wick RGB Color Picker" width="240" />
-</p>
-<p align="center">
-  <img src="docs/media/screenshots/tune-modes.png" alt="Wick Dynamic Modes" width="240" />
-  <img src="docs/media/screenshots/devices.png" alt="Wick Devices Screen" width="240" />
-  <img src="docs/media/screenshots/widgets.png" alt="Wick Resizable Home-Screen Widgets" width="240" />
-</p>
+| Home | Photographic Presets | Resizable Home Widgets |
+| :---: | :---: | :---: |
+| <img src="docs/media/screenshots/home.png" alt="Wicklux Home Screen" width="220" /> | <img src="docs/media/screenshots/presets.png" alt="Wicklux Presets Gallery" width="220" /> | <img src="docs/media/screenshots/widgets.png" alt="Wicklux Resizable Home-Screen Widgets" width="220" /> |
+
+<details>
+<summary><strong>More screenshots</strong> — Direct-Drag Dial, Routines &amp; Settings</summary>
+
+<br />
+
+| White &amp; Direct-Drag Dial | Routines Directory | Grouped Settings |
+| :---: | :---: | :---: |
+| <img src="docs/media/screenshots/tune-white.png" alt="Wicklux White & Direct-Drag Dial" width="220" /> | <img src="docs/media/screenshots/routines.png" alt="Wicklux Routines Directory" width="220" /> | <img src="docs/media/screenshots/settings.png" alt="Wicklux Settings Screen" width="220" /> |
+
+</details>
 
 ---
 
@@ -69,7 +73,7 @@ I wanted a lighting app that responds right away over home Wi-Fi, feels calm and
    - **Philips WiZ bulbs** are discovered automatically in about a second.
    - **Bardi / Tuya devices** can be added with **`+`** using their local IP, Device ID, and local key.
 3. **Keep widgets instant** *(recommended)*
-   Open **Settings → Keep widgets instant** to exempt Wicklux from Android battery sleep so home-screen widget taps always fire immediately.
+   Open **Settings → Background reliability** to exempt Wicklux from Android battery sleep so home-screen widget taps always fire immediately.
 
 ---
 
@@ -101,8 +105,8 @@ app/src/main/java/dev/wick/app/
 ├── scheduler/     # AlarmManager RoutineScheduler (with days-of-week repeat) & RoutineReceiver
 └── ui/
     ├── theme/     # Dark/Light WickTheme tokens, WickMotion springs, WickHaptics
-    ├── components/# Breathing SkyBackground, multi-layer GlowingOrb, direct-drag BrightnessArcDial, GlassTabs
-    └── screens/   # Home, Bedroom (Tune), Routines, Widgets, Devices, Settings, WickRoot
+    ├── components/# Breathing SkyBackground, multi-layer GlowingOrb, BrightnessArcDial, GlassTabs, WickModalSheet
+    └── screens/   # Home, Presets, Bedroom (Tune), Routines, Devices, Settings, WickRoot
 ```
 
 ### Supported Local Protocols
