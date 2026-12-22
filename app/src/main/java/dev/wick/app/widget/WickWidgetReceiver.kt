@@ -7,6 +7,7 @@ import dev.wick.app.WickApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Executes home-screen widget toggles immediately on local LAN using goAsync() + Coroutines.
@@ -16,12 +17,15 @@ class WickWidgetReceiver : BroadcastReceiver() {
         if (intent?.action != ACTION_WIDGET_COMMAND) return
         val kind = intent.getStringExtra(EXTRA_KIND) ?: return
         val payload = intent.getStringExtra(EXTRA_PAYLOAD)
+        val app = context.applicationContext as? WickApp ?: return
         val pendingResult = goAsync()
-        val repo = (context.applicationContext as WickApp).repository
+        val repo = app.repository
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                repo.executeWidgetCommand(kind, payload)
+                withTimeoutOrNull(4_500L) {
+                    repo.executeWidgetCommand(kind, payload)
+                }
             } finally {
                 pendingResult.finish()
             }

@@ -2,9 +2,12 @@ package dev.wick.app.data
 
 import android.content.Context
 import dev.wick.app.domain.AppSettings
+import dev.wick.app.domain.CustomMood
+import dev.wick.app.domain.DeviceCapability
 import dev.wick.app.domain.LampForm
 import dev.wick.app.domain.LightDevice
 import dev.wick.app.domain.MotionPreset
+import dev.wick.app.domain.PlaceItem
 import dev.wick.app.domain.ProtocolKind
 import dev.wick.app.domain.RoomState
 import dev.wick.app.domain.RoutineItem
@@ -28,12 +31,15 @@ class SettingsStore(context: Context) {
         val power = prefs.getBoolean("power", true)
         val brightness = prefs.getInt("brightness", 64).coerceIn(1, 100)
         val kelvin = prefs.getInt("kelvin", 3000).coerceIn(2000, 6500)
+        val dynamicSpeed = prefs.getInt("dynamic_speed", 100).coerceIn(10, 200)
         val scene = ScenePreset.byId(prefs.getString("scene", ScenePreset.EVENING.id))
         val sky = SkyTheme.byId(prefs.getString("sky", SkyTheme.DARK.id))
         val motion = MotionPreset.byId(prefs.getString("motion", MotionPreset.BOUNCY.id))
         val solidGlass = prefs.getBoolean("solid_glass", false)
         val haptics = prefs.getBoolean("haptics", true)
         val awayRelay = prefs.getBoolean("away_relay", false)
+        val userName = prefs.getString("user_name", "") ?: ""
+        val circadian = prefs.getBoolean("circadian_enabled", false)
         val wSize = WidgetSize.byId(prefs.getString("widget_size", WidgetSize.COMMAND_4X2.id) ?: "4x2")
         val wMovieTouched = prefs.getBoolean("widget_movie_touched", false)
         val wPicksRaw = prefs.getString("widget_picks", null)
@@ -43,90 +49,145 @@ class SettingsStore(context: Context) {
             ?.takeIf { it.size >= 2 }
             ?: WidgetShortcut.DefaultPicks
 
-        val devices = loadDevices() ?: RoomState.defaultDevices()
+        val places = loadPlaces()
+        val activePlaceId = prefs.getString("active_place_id", null)
+            ?.takeIf { id -> places.any { it.id == id } }
+            ?: places.first().id
+
+        val devices = loadDevices()
+        val customMoods = loadCustomMoods()
         val routines = loadRoutines() ?: RoomState.defaultRoutines()
         val linkState = runCatching {
             WidgetLinkState.valueOf(prefs.getString("widget_link_state", WidgetLinkState.SYNCED.name) ?: "SYNCED")
         }.getOrDefault(WidgetLinkState.SYNCED)
 
+        val sleepEnd = prefs.getLong("sleep_timer_end", 0L).takeIf { it > System.currentTimeMillis() }
+
         return RoomState(
+            places = places,
+            activePlaceId = activePlaceId,
             power = power,
             brightness = brightness,
             kelvin = kelvin,
+            dynamicSpeed = dynamicSpeed,
             activeScene = scene,
             devices = devices,
+            customMoods = customMoods,
             routines = routines,
             widgetPlan = WidgetPlan(size = wSize, picks = picks, movieTouched = wMovieTouched),
             widgetLinkState = linkState,
             isOffline = prefs.getBoolean("is_offline", false),
+            sleepTimerEndEpochMs = sleepEnd,
             settings = AppSettings(
                 skyTheme = sky,
                 motionPreset = motion,
                 solidGlass = solidGlass,
                 hapticsEnabled = haptics,
                 awayCloudRelay = awayRelay,
+                userName = userName,
+                circadianEnabled = circadian,
             ),
         )
     }
 
     fun save(state: RoomState) {
         prefs.edit()
+            .putString("places_json", encodePlaces(state.places))
+            .putString("active_place_id", state.activePlaceId)
             .putBoolean("power", state.power)
             .putInt("brightness", state.brightness)
             .putInt("kelvin", state.kelvin)
+            .putInt("dynamic_speed", state.dynamicSpeed)
             .putString("scene", state.activeScene?.id)
             .putString("sky", state.settings.skyTheme.id)
             .putString("motion", state.settings.motionPreset.id)
             .putBoolean("solid_glass", state.settings.solidGlass)
             .putBoolean("haptics", state.settings.hapticsEnabled)
             .putBoolean("away_relay", state.settings.awayCloudRelay)
+            .putString("user_name", state.settings.userName)
+            .putBoolean("circadian_enabled", state.settings.circadianEnabled)
+            .putLong("sleep_timer_end", state.sleepTimerEndEpochMs ?: 0L)
             .putString("widget_size", state.widgetPlan.size.id)
             .putBoolean("widget_movie_touched", state.widgetPlan.movieTouched)
             .putString("widget_picks", state.widgetPlan.picks.joinToString(",") { it.id })
             .putString("widget_link_state", state.widgetLinkState.name)
             .putBoolean("is_offline", state.isOffline)
             .putString("devices_json", encodeDevices(state.devices))
+            .putString("custom_moods_json", encodeCustomMoods(state.customMoods))
             .putString("routines_json", encodeRoutines(state.routines))
             .apply()
+    }
+
+    private fun encodePlaces(places: List<PlaceItem>): String {
+        val arr = JSONArray()
+        places.forEach { p ->
+            arr.put(JSONObject().put("id", p.id).put("name", p.name))
+        }
+        return arr.toString()
+    }
+
+    private fun loadPlaces(): List<PlaceItem> {
+        val raw = prefs.getString("places_json", null) ?: return listOf(PlaceItem.Default)
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                PlaceItem(id = o.getString("id"), name = o.getString("name"))
+            }.takeIf { it.isNotEmpty() } ?: listOf(PlaceItem.Default)
+        }.getOrDefault(listOf(PlaceItem.Default))
     }
 
     private fun encodeDevices(devices: List<LightDevice>): String {
         val arr = JSONArray()
         devices.forEach { d ->
-            arr.put(
-                JSONObject()
-                    .put("id", d.id)
-                    .put("name", d.name)
-                    .put("room", d.room)
-                    .put("brand", d.brand)
-                    .put("protocol", d.protocol.name)
-                    .put("form", d.form.name)
-                    .put("ip", d.ipAddress)
-                    .put("mac", d.macAddress)
-                    .put("tuyaId", d.tuyaDeviceId)
-                    .put("tuyaKey", d.tuyaLocalKey)
-                    .put("tuyaVer", d.tuyaVersion)
-                    .put("on", d.isOn)
-                    .put("brightness", d.brightness)
-                    .put("kelvin", d.kelvin)
-            )
+            val obj = JSONObject()
+                .put("id", d.id)
+                .put("name", d.name)
+                .put("room", d.room)
+                .put("placeId", d.placeId)
+                .put("brand", d.brand)
+                .put("protocol", d.protocol.name)
+                .put("form", d.form.name)
+                .put("capability", d.capability.name)
+                .put("ip", d.ipAddress)
+                .put("mac", d.macAddress)
+                .put("tuyaId", d.tuyaDeviceId)
+                .put("tuyaKey", d.tuyaLocalKey)
+                .put("tuyaVer", d.tuyaVersion)
+                .put("on", d.isOn)
+                .put("brightness", d.brightness)
+                .put("kelvin", d.kelvin)
+            d.rgb?.let { (r, g, b) ->
+                obj.put("r", r).put("g", g).put("b", b)
+            }
+            arr.put(obj)
         }
         return arr.toString()
     }
 
-    private fun loadDevices(): List<LightDevice>? {
-        val raw = prefs.getString("devices_json", null) ?: return null
+    private fun loadDevices(): List<LightDevice> {
+        val raw = prefs.getString("devices_json", null) ?: return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
             (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
+                val form = runCatching { LampForm.valueOf(o.getString("form")) }.getOrDefault(LampForm.CEILING_DOWNLIGHT)
+                val cap = runCatching { DeviceCapability.valueOf(o.optString("capability")) }
+                    .getOrDefault(if (form == LampForm.SMART_PLUG) DeviceCapability.SMART_PLUG else DeviceCapability.LIGHT_RGBTW)
+                val rgb = if (o.has("r") && o.has("g") && o.has("b")) {
+                    Triple(o.optInt("r"), o.optInt("g"), o.optInt("b"))
+                } else {
+                    null
+                }
                 LightDevice(
                     id = o.getString("id"),
                     name = o.getString("name"),
                     room = o.optString("room", "Bedroom"),
+                    placeId = o.optString("placeId", PlaceItem.DEFAULT_ID).ifBlank { PlaceItem.DEFAULT_ID },
                     brand = o.optString("brand", "WiZ"),
                     protocol = ProtocolKind.valueOf(o.getString("protocol")),
-                    form = LampForm.valueOf(o.getString("form")),
+                    form = form,
+                    capability = cap,
                     ipAddress = o.getString("ip"),
                     macAddress = o.optString("mac", ""),
                     tuyaDeviceId = o.optString("tuyaId", ""),
@@ -135,14 +196,53 @@ class SettingsStore(context: Context) {
                     isOn = o.optBoolean("on", true),
                     brightness = o.optInt("brightness", 64),
                     kelvin = o.optInt("kelvin", 3000),
+                    rgb = rgb,
+                )
+            }.filterNot { RoomState.isLegacyPlaceholder(it) }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeCustomMoods(moods: List<CustomMood>): String {
+        val arr = JSONArray()
+        moods.forEach { m ->
+            val obj = JSONObject()
+                .put("id", m.id)
+                .put("name", m.name)
+                .put("brightness", m.brightness)
+                .put("kelvin", m.kelvin)
+            m.rgb?.let { (r, g, b) -> obj.put("r", r).put("g", g).put("b", b) }
+            arr.put(obj)
+        }
+        return arr.toString()
+    }
+
+    private fun loadCustomMoods(): List<CustomMood> {
+        val raw = prefs.getString("custom_moods_json", null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                val rgb = if (o.has("r") && o.has("g") && o.has("b")) {
+                    Triple(o.optInt("r"), o.optInt("g"), o.optInt("b"))
+                } else {
+                    null
+                }
+                CustomMood(
+                    id = o.getString("id"),
+                    name = o.getString("name"),
+                    brightness = o.optInt("brightness", 64).coerceIn(1, 100),
+                    kelvin = o.optInt("kelvin", 3000).coerceIn(2000, 6500),
+                    rgb = rgb,
                 )
             }
-        }.getOrNull()?.takeIf { it.isNotEmpty() }
+        }.getOrDefault(emptyList())
     }
 
     private fun encodeRoutines(routines: List<RoutineItem>): String {
         val arr = JSONArray()
         routines.forEach { r ->
+            val days = JSONArray()
+            r.daysOfWeek.sorted().forEach { days.put(it) }
             arr.put(
                 JSONObject()
                     .put("id", r.id)
@@ -151,6 +251,7 @@ class SettingsStore(context: Context) {
                     .put("minute", r.minute)
                     .put("scene", r.scene.id)
                     .put("enabled", r.enabled)
+                    .put("days", days)
             )
         }
         return arr.toString()
@@ -162,6 +263,12 @@ class SettingsStore(context: Context) {
             val arr = JSONArray(raw)
             (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
+                val daysArr = o.optJSONArray("days")
+                val days = buildSet {
+                    if (daysArr != null) {
+                        for (d in 0 until daysArr.length()) add(daysArr.optInt(d))
+                    }
+                }
                 RoutineItem(
                     id = o.getString("id"),
                     name = o.getString("name"),
@@ -169,6 +276,7 @@ class SettingsStore(context: Context) {
                     minute = o.getInt("minute"),
                     scene = ScenePreset.byId(o.optString("scene")) ?: ScenePreset.EVENING,
                     enabled = o.optBoolean("enabled", true),
+                    daysOfWeek = days,
                 )
             }
         }.getOrNull()?.takeIf { it.isNotEmpty() }

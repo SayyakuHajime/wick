@@ -1,5 +1,6 @@
 package dev.wick.app.domain
 
+import java.util.Calendar
 import java.util.UUID
 
 enum class ProtocolKind {
@@ -10,6 +11,35 @@ enum class ProtocolKind {
 enum class LampForm {
     CEILING_DOWNLIGHT,
     BEDSIDE_LAMP,
+    LIGHT_STRIP,
+    SMART_PLUG,
+}
+
+enum class DeviceCapability {
+    LIGHT_RGBTW,
+    LIGHT_WHITE,
+    SMART_PLUG,
+}
+
+data class PlaceItem(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+) {
+    companion object {
+        const val DEFAULT_ID = "default-home"
+        val Default = PlaceItem(id = DEFAULT_ID, name = "My Home")
+    }
+}
+
+data class CustomMood(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val brightness: Int,
+    val kelvin: Int,
+    val rgb: Triple<Int, Int, Int>? = null,
+) {
+    val subtitle: String
+        get() = if (rgb != null) "$brightness% · Color" else "$brightness% · $kelvin K"
 }
 
 enum class ScenePreset(
@@ -19,14 +49,26 @@ enum class ScenePreset(
     val brightness: Int,
     val kelvin: Int,
     val wizSceneId: Int? = null,
+    val isDynamic: Boolean = false,
 ) {
     EVENING("evening", "Evening", "64% · Warm", 64, 3000),
     COZY("cozy", "Cozy", "36% · Soft", 36, 2400, wizSceneId = 6),
     NIGHT("night", "Night", "8% · Sleep", 8, 2100, wizSceneId = 14),
     DAY("day", "Day", "100% · Crisp", 100, 5000, wizSceneId = 12),
-    MOVIE("movie", "Movie", "22% · Dim", 22, 2200, wizSceneId = 18);
+    MOVIE("movie", "Movie", "22% · Dim", 22, 2200, wizSceneId = 18),
+    FOCUS("focus", "Focus", "90% · Clear", 90, 4600, wizSceneId = 15),
+    RELAX("relax", "Relax", "45% · Warm", 45, 2700, wizSceneId = 16),
+    CANDLELIGHT("candlelight", "Candlelight", "30% · Flicker", 30, 2100, wizSceneId = 29, isDynamic = true),
+    FIREPLACE("fireplace", "Fireplace", "42% · Ember", 42, 2200, wizSceneId = 5, isDynamic = true),
+    SUNSET("sunset", "Sunset", "55% · Glow", 55, 2300, wizSceneId = 3, isDynamic = true),
+    OCEAN("ocean", "Ocean", "50% · Drift", 50, 5200, wizSceneId = 1, isDynamic = true);
 
     companion object {
+        val HomeMoods: List<ScenePreset> = listOf(EVENING, COZY, NIGHT, DAY)
+        val ExtendedModes: List<ScenePreset> = listOf(
+            FOCUS, RELAX, COZY, MOVIE,
+            CANDLELIGHT, FIREPLACE, SUNSET, OCEAN,
+        )
         fun byId(id: String?): ScenePreset? = entries.firstOrNull { it.id == id }
     }
 }
@@ -95,6 +137,8 @@ data class LightDevice(
     val protocol: ProtocolKind,
     val form: LampForm,
     val ipAddress: String,
+    val placeId: String = PlaceItem.DEFAULT_ID,
+    val capability: DeviceCapability = if (form == LampForm.SMART_PLUG) DeviceCapability.SMART_PLUG else DeviceCapability.LIGHT_RGBTW,
     val macAddress: String = "",
     val tuyaDeviceId: String = "",
     val tuyaLocalKey: String = "",
@@ -102,8 +146,11 @@ data class LightDevice(
     val isOn: Boolean = true,
     val brightness: Int = 64,
     val kelvin: Int = 3000,
+    val rgb: Triple<Int, Int, Int>? = null,
     val isReachable: Boolean = true,
-)
+) {
+    val isLight: Boolean get() = capability != DeviceCapability.SMART_PLUG
+}
 
 data class RoutineItem(
     val id: String = UUID.randomUUID().toString(),
@@ -112,12 +159,34 @@ data class RoutineItem(
     val minute: Int,
     val scene: ScenePreset,
     val enabled: Boolean = true,
+    val daysOfWeek: Set<Int> = emptySet(), // empty = every day; 1=Mon..7=Sun
 ) {
     val timeLabel: String
         get() = "%02d:%02d".format(hour, minute)
 
     val shortSceneLabel: String
         get() = "${scene.label} · ${scene.brightness}%"
+
+    val repeatLabel: String
+        get() = when {
+            daysOfWeek.isEmpty() || daysOfWeek.size == 7 -> "Every day"
+            daysOfWeek == setOf(1, 2, 3, 4, 5) -> "Weekdays"
+            daysOfWeek == setOf(6, 7) -> "Weekends"
+            else -> {
+                val names = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+                daysOfWeek.sorted().mapNotNull { names.getOrNull(it - 1) }.joinToString(" ")
+            }
+        }
+
+    val displaySubtitle: String
+        get() {
+            val base = if (name.equals(scene.label, ignoreCase = true)) {
+                "${scene.label} · ${scene.brightness}% · ${scene.kelvin} K"
+            } else {
+                "$name · $shortSceneLabel"
+            }
+            return if (daysOfWeek.isEmpty() || daysOfWeek.size == 7) base else "$base · $repeatLabel"
+        }
 }
 
 data class WidgetPlan(
@@ -165,75 +234,191 @@ data class AppSettings(
     val solidGlass: Boolean = false,
     val hapticsEnabled: Boolean = true,
     val awayCloudRelay: Boolean = false,
+    val userName: String = "",
+    val circadianEnabled: Boolean = false,
 )
 
 data class RoomState(
-    val roomName: String = "Bedroom",
-    val homeName: String = "My Kos",
+    val places: List<PlaceItem> = listOf(PlaceItem.Default),
+    val activePlaceId: String = PlaceItem.DEFAULT_ID,
+    val selectedRoom: String? = null,
+    val selectedDeviceId: String? = null,
     val power: Boolean = true,
     val brightness: Int = 64,
     val kelvin: Int = 3000,
+    val activeRgb: Triple<Int, Int, Int>? = null,
+    val dynamicSpeed: Int = 100,
     val activeScene: ScenePreset? = ScenePreset.EVENING,
-    val devices: List<LightDevice> = defaultDevices(),
+    val devices: List<LightDevice> = emptyList(),
+    val customMoods: List<CustomMood> = emptyList(),
     val routines: List<RoutineItem> = defaultRoutines(),
     val widgetPlan: WidgetPlan = WidgetPlan(),
     val widgetLinkState: WidgetLinkState = WidgetLinkState.SYNCED,
     val isOffline: Boolean = false,
     val isScanning: Boolean = false,
     val lastSyncedLabel: String = "Just now",
+    val sleepTimerEndEpochMs: Long? = null,
     val settings: AppSettings = AppSettings(),
 ) {
-    val onDeviceCount: Int get() = devices.count { it.isOn }
-    val nextRoutine: RoutineItem?
-        get() = routines.firstOrNull { it.enabled && it.id == "sunset" }
-            ?: routines.firstOrNull { it.enabled }
+    val activePlace: PlaceItem
+        get() = places.firstOrNull { it.id == activePlaceId } ?: places.firstOrNull() ?: PlaceItem.Default
 
-    fun applyScene(preset: ScenePreset): RoomState = copy(
-        power = true,
-        brightness = preset.brightness,
-        kelvin = preset.kelvin,
-        activeScene = preset,
-        devices = devices.map {
-            it.copy(isOn = true, brightness = preset.brightness, kelvin = preset.kelvin)
-        },
-    )
+    val homeName: String get() = activePlace.name
+
+    val placeDevices: List<LightDevice>
+        get() = devices.filter { it.placeId == activePlace.id }
+
+    val availableRooms: List<String>
+        get() = placeDevices.map { it.room.ifBlank { "Bedroom" } }.distinct()
+
+    val roomName: String
+        get() = selectedRoom ?: availableRooms.firstOrNull() ?: "Bedroom"
+
+    val scopedRoomDevices: List<LightDevice>
+        get() = if (selectedRoom == null) {
+            placeDevices
+        } else {
+            placeDevices.filter { it.room.equals(selectedRoom, ignoreCase = true) }
+        }
+
+    val targetDevices: List<LightDevice>
+        get() = if (selectedDeviceId != null) {
+            scopedRoomDevices.filter { it.id == selectedDeviceId }.ifEmpty { scopedRoomDevices }
+        } else {
+            scopedRoomDevices
+        }
+
+    val scopedDevice: LightDevice?
+        get() = selectedDeviceId?.let { id -> scopedRoomDevices.firstOrNull { it.id == id } }
+
+    val displayPower: Boolean
+        get() = scopedDevice?.isOn ?: if (scopedRoomDevices.isEmpty()) power else scopedRoomDevices.any { it.isOn }
+
+    val displayBrightness: Int
+        get() = scopedDevice?.brightness ?: brightness
+
+    val displayKelvin: Int
+        get() = scopedDevice?.kelvin ?: kelvin
+
+    val displayRgb: Triple<Int, Int, Int>?
+        get() = scopedDevice?.rgb ?: activeRgb
+
+    val onDeviceCount: Int get() = scopedRoomDevices.count { it.isOn }
+
+    val nextRoutine: RoutineItem?
+        get() {
+            val cal = Calendar.getInstance()
+            val nowMinutes = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+            return nextRoutineAt(nowMinutes)
+        }
+
+    fun nextRoutineAt(nowMinutes: Int): RoutineItem? {
+        val enabled = routines.filter { it.enabled }.sortedBy { it.hour * 60 + it.minute }
+        if (enabled.isEmpty()) return null
+        return enabled.firstOrNull { it.hour * 60 + it.minute > nowMinutes } ?: enabled.first()
+    }
+
+    private fun updateTargets(transform: (LightDevice) -> LightDevice): List<LightDevice> {
+        val targetIds = targetDevices.map { it.id }.toSet()
+        return devices.map { d -> if (d.id in targetIds) transform(d) else d }
+    }
+
+    fun applyScene(preset: ScenePreset): RoomState {
+        val updated = updateTargets {
+            it.copy(isOn = true, brightness = preset.brightness, kelvin = preset.kelvin, rgb = null)
+        }
+        return copy(
+            power = true,
+            brightness = preset.brightness,
+            kelvin = preset.kelvin,
+            activeRgb = null,
+            activeScene = preset,
+            devices = updated,
+        )
+    }
+
+    fun applyCustomMood(mood: CustomMood): RoomState {
+        val updated = updateTargets {
+            it.copy(isOn = true, brightness = mood.brightness, kelvin = mood.kelvin, rgb = mood.rgb)
+        }
+        return copy(
+            power = true,
+            brightness = mood.brightness,
+            kelvin = mood.kelvin,
+            activeRgb = mood.rgb,
+            activeScene = null,
+            devices = updated,
+        )
+    }
+
+    fun applyRgb(r: Int, g: Int, b: Int): RoomState {
+        val rgb = Triple(r.coerceIn(0, 255), g.coerceIn(0, 255), b.coerceIn(0, 255))
+        val updated = updateTargets { it.copy(isOn = true, rgb = rgb) }
+        return copy(
+            power = true,
+            activeRgb = rgb,
+            activeScene = null,
+            devices = updated,
+        )
+    }
+
+    fun setDynamicSpeed(speed: Int): RoomState = copy(dynamicSpeed = speed.coerceIn(10, 200))
 
     fun nudgeBrightness(delta: Int): RoomState {
-        val next = (brightness + delta).coerceIn(1, 100)
+        val next = (displayBrightness + delta).coerceIn(1, 100)
+        val updated = updateTargets { it.copy(isOn = true, brightness = next) }
         return copy(
             power = true,
             brightness = next,
             activeScene = null,
-            devices = devices.map { it.copy(isOn = true, brightness = next) },
+            devices = updated,
         )
     }
 
     fun setBrightness(value: Int): RoomState {
         val clamped = value.coerceIn(1, 100)
+        val updated = updateTargets { it.copy(isOn = true, brightness = clamped) }
         return copy(
             power = true,
             brightness = clamped,
             activeScene = null,
-            devices = devices.map { it.copy(isOn = true, brightness = clamped) },
+            devices = updated,
         )
     }
 
     fun setKelvin(value: Int): RoomState {
         val clamped = value.coerceIn(2000, 6500)
+        val updated = updateTargets { it.copy(isOn = true, kelvin = clamped, rgb = null) }
         return copy(
             power = true,
             kelvin = clamped,
+            activeRgb = null,
             activeScene = null,
-            devices = devices.map { it.copy(isOn = true, kelvin = clamped) },
+            devices = updated,
         )
     }
 
-    fun toggleMasterPower(): RoomState {
-        val next = !power
-        return copy(
-            power = next,
-            devices = devices.map { it.copy(isOn = next) },
-        )
+    fun toggleMasterPower(hourOfDay: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)): RoomState {
+        val nextOn = !displayPower
+        return if (nextOn && settings.circadianEnabled) {
+            val (cBright, cKelvin) = circadianTarget(hourOfDay)
+            val updated = updateTargets { it.copy(isOn = true, brightness = cBright, kelvin = cKelvin, rgb = null) }
+            copy(
+                power = true,
+                brightness = cBright,
+                kelvin = cKelvin,
+                activeRgb = null,
+                activeScene = null,
+                devices = updated,
+            )
+        } else {
+            val updated = updateTargets { it.copy(isOn = nextOn) }
+            val anyRoomOn = updated.filter { it.placeId == activePlace.id }.any { it.isOn }
+            copy(
+                power = if (scopedRoomDevices.isEmpty()) nextOn else anyRoomOn,
+                devices = updated,
+            )
+        }
     }
 
     fun toggleDevice(deviceId: String): RoomState {
@@ -241,12 +426,30 @@ data class RoomState(
             if (d.id == deviceId) d.copy(isOn = !d.isOn) else d
         }
         return copy(
-            power = updated.any { it.isOn },
+            power = updated.filter { it.placeId == activePlace.id }.any { it.isOn },
             devices = updated,
         )
     }
 
     companion object {
+        fun circadianTarget(hourOfDay: Int): Pair<Int, Int> = when (hourOfDay) {
+            in 6..11 -> 90 to 5000
+            in 12..16 -> 100 to 4200
+            in 17..20 -> 60 to 2800
+            else -> 20 to 2200
+        }
+
+        fun greetingForHour(hourOfDay: Int, userName: String = ""): String {
+            val base = when (hourOfDay) {
+                in 5..11 -> "Good morning"
+                in 12..16 -> "Good afternoon"
+                in 17..21 -> "Good evening"
+                else -> "Late night"
+            }
+            val clean = userName.trim()
+            return if (clean.isNotEmpty()) "$base, $clean" else base
+        }
+
         fun defaultDevices(): List<LightDevice> = listOf(
             LightDevice(
                 id = "wiz-ceiling",
@@ -278,9 +481,20 @@ data class RoomState(
         )
 
         fun defaultRoutines(): List<RoutineItem> = listOf(
-            RoutineItem(id = "wake", name = "Bangun pagi", hour = 6, minute = 30, scene = ScenePreset.DAY, enabled = true),
+            RoutineItem(id = "wake", name = "Wake up", hour = 6, minute = 30, scene = ScenePreset.DAY, enabled = true),
             RoutineItem(id = "sunset", name = "Sunset", hour = 17, minute = 45, scene = ScenePreset.COZY, enabled = true),
-            RoutineItem(id = "night", name = "Night", hour = 22, minute = 30, scene = ScenePreset.NIGHT, enabled = true),
+            RoutineItem(id = "night", name = "Bedtime", hour = 22, minute = 30, scene = ScenePreset.NIGHT, enabled = true),
         )
+
+        fun isLegacyPlaceholder(device: LightDevice): Boolean {
+            val isLegacyWiz = device.id == "wiz-ceiling" &&
+                device.ipAddress == "192.168.1.24" &&
+                device.macAddress.isBlank()
+            val isLegacyBardi = device.id == "bardi-bedside" &&
+                device.ipAddress == "192.168.1.31" &&
+                device.tuyaDeviceId.isBlank() &&
+                device.tuyaLocalKey.isBlank()
+            return isLegacyWiz || isLegacyBardi
+        }
     }
 }

@@ -13,7 +13,7 @@ class RoomStateTest {
 
     @Test
     fun applyingSceneFromOffWakesRoomAndAllDevices() {
-        val off = RoomState().toggleMasterPower()
+        val off = RoomState(devices = RoomState.defaultDevices()).toggleMasterPower()
         assertFalse(off.power)
         assertEquals(0, off.onDeviceCount)
 
@@ -44,7 +44,7 @@ class RoomStateTest {
 
     @Test
     fun togglingIndividualDevicesUpdatesAggregateRoomPower() {
-        val state = RoomState()
+        val state = RoomState(devices = RoomState.defaultDevices())
         assertEquals(2, state.onDeviceCount)
 
         val oneOff = state.toggleDevice("wiz-ceiling")
@@ -61,20 +61,38 @@ class RoomStateTest {
     }
 
     @Test
-    fun nextRoutinePrefersEnabledSunsetThenFirstEnabled() {
+    fun nextRoutineSelectsChronologicallyUpcomingAndWraps() {
         val state = RoomState()
-        assertEquals("sunset", state.nextRoutine?.id)
-
-        val withoutSunset = state.copy(
-            routines = state.routines.map { if (it.id == "sunset") it.copy(enabled = false) else it },
-        )
-        assertEquals("wake", withoutSunset.nextRoutine?.id)
+        // At 12:00 -> Sunset (17:45) is next
+        assertEquals("sunset", state.nextRoutineAt(12 * 60)?.id)
+        // At 20:58 -> Bedtime/Night (22:30) is next
+        assertEquals("night", state.nextRoutineAt(20 * 60 + 58)?.id)
+        // At 23:15 -> wraps to Wake up (06:30)
+        assertEquals("wake", state.nextRoutineAt(23 * 60 + 15)?.id)
 
         val allDisabled = state.copy(
             routines = listOf(
                 RoutineItem(id = "a", name = "A", hour = 8, minute = 0, scene = ScenePreset.DAY, enabled = false),
             ),
         )
-        assertNull(allDisabled.nextRoutine)
+        assertNull(allDisabled.nextRoutineAt(10 * 60))
+    }
+
+    @Test
+    fun deviceScopingAndCircadianGreetingBehaveCleanly() {
+        val base = RoomState(devices = RoomState.defaultDevices())
+        val scoped = base.copy(selectedDeviceId = "wiz-ceiling").setBrightness(25)
+        assertEquals(25, scoped.devices.first { it.id == "wiz-ceiling" }.brightness)
+        assertEquals(64, scoped.devices.first { it.id == "bardi-bedside" }.brightness)
+
+        assertEquals("Good morning", RoomState.greetingForHour(8))
+        assertEquals("Good evening, Hazim", RoomState.greetingForHour(19, "Hazim"))
+        assertEquals(20 to 2200, RoomState.circadianTarget(23))
+
+        val mood = dev.wick.app.domain.CustomMood(name = "Amber Reading", brightness = 45, kelvin = 2600)
+        val applied = base.applyCustomMood(mood)
+        assertTrue(applied.power)
+        assertEquals(45, applied.brightness)
+        assertEquals(2600, applied.kelvin)
     }
 }

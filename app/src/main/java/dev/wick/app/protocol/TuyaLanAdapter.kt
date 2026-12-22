@@ -26,6 +26,14 @@ class TuyaLanAdapter(
     override suspend fun sendCommand(device: LightDevice, command: LightCommand): CommandResult =
         withContext(Dispatchers.IO) {
             val start = System.currentTimeMillis()
+            if (!ProtocolCodec.isValidLocalLanIp(device.ipAddress)) {
+                return@withContext CommandResult(
+                    deviceId = device.id,
+                    delivered = false,
+                    latencyMs = 0L,
+                    error = "Invalid local LAN IP (${device.ipAddress})",
+                )
+            }
             if (device.tuyaLocalKey.isBlank() || device.tuyaDeviceId.isBlank()) {
                 return@withContext CommandResult(
                     deviceId = device.id,
@@ -38,6 +46,7 @@ class TuyaLanAdapter(
                 deviceId = device.tuyaDeviceId,
                 command = command,
                 epochSeconds = System.currentTimeMillis() / 1000L,
+                isPlug = !device.isLight,
             )
             val frame = ProtocolCodec.encodeTuyaFrame(
                 payloadJson = payloadJson,
@@ -47,6 +56,7 @@ class TuyaLanAdapter(
             )
             val attempt = runCatching {
                 Socket().use { socket ->
+                    socket.tcpNoDelay = true
                     socket.connect(InetSocketAddress(device.ipAddress, ProtocolCodec.TUYA_TCP_PORT), connectTimeoutMs)
                     socket.soTimeout = connectTimeoutMs
                     socket.getOutputStream().apply {

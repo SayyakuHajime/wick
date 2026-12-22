@@ -6,7 +6,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -26,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -36,9 +41,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.wick.app.data.WickRepository
 import dev.wick.app.ui.components.GlassTabItem
 import dev.wick.app.ui.components.GlassTabs
@@ -46,6 +55,7 @@ import dev.wick.app.ui.components.SkyBackground
 import dev.wick.app.ui.components.WickGlyph
 import dev.wick.app.ui.components.WickIcon
 import dev.wick.app.ui.components.springPressable
+import dev.wick.app.ui.theme.kelvinOrbColors
 import dev.wick.app.ui.theme.wickColors
 import kotlinx.coroutines.delay
 
@@ -86,11 +96,29 @@ fun WickRoot(repository: WickRepository) {
         }
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                repository.syncLiveStateFromLan()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     BackHandler(enabled = childRoute != ChildRoute.NONE) {
         childRoute = ChildRoute.NONE
     }
 
-    SkyBackground(modifier = Modifier.fillMaxSize()) {
+    val ambientColor = state.displayRgb?.let { (r, g, b) -> Color(r, g, b) }
+        ?: kelvinOrbColors(state.displayKelvin).first
+
+    SkyBackground(
+        modifier = Modifier.fillMaxSize(),
+        ambientColor = ambientColor,
+        ambientPower = state.displayPower,
+    ) {
 
         Column(
             modifier = Modifier
@@ -135,7 +163,16 @@ fun WickRoot(repository: WickRepository) {
                 targetState = routeKey,
                 modifier = Modifier.weight(1f),
                 transitionSpec = {
-                    fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(140))
+                    val isChildEnter = targetState.startsWith("child_")
+                    val isChildExit = initialState.startsWith("child_")
+                    when {
+                        isChildEnter -> (fadeIn(tween(220)) + scaleIn(initialScale = 0.96f, animationSpec = tween(220))) togetherWith
+                            (fadeOut(tween(150)) + scaleOut(targetScale = 0.98f, animationSpec = tween(150)))
+                        isChildExit -> (fadeIn(tween(200)) + scaleIn(initialScale = 0.98f, animationSpec = tween(200))) togetherWith
+                            (fadeOut(tween(160)) + scaleOut(targetScale = 0.96f, animationSpec = tween(160)))
+                        else -> (fadeIn(tween(200)) + slideInHorizontally(tween(200)) { it / 14 }) togetherWith
+                            (fadeOut(tween(140)) + slideOutHorizontally(tween(140)) { -it / 18 })
+                    }
                 },
                 label = "wickScreenStage",
             ) { key ->
@@ -147,6 +184,14 @@ fun WickRoot(repository: WickRepository) {
                         onBrightnessChange = { repository.setBrightness(it) },
                         onKelvinChange = { repository.setKelvin(it) },
                         onToggleDevice = { repository.toggleDevice(it) },
+                        onSelectDeviceScope = { repository.selectDeviceScope(it) },
+                        onRgbChange = { r, g, b -> repository.applyRgb(r, g, b) },
+                        onSelectScene = { repository.applyScene(it) },
+                        onSpeedChange = { repository.setDynamicSpeed(it) },
+                        onStartSleepTimer = { repository.startSleepTimer(it) },
+                        onCancelSleepTimer = { repository.cancelSleepTimer() },
+                        onSaveCustomMood = { repository.saveCurrentAsCustomMood(it) },
+                        onApplyCustomMood = { repository.applyCustomMood(it) },
                     )
                     "child_SETTINGS" -> SettingsScreen(
                         state = state,
@@ -157,11 +202,15 @@ fun WickRoot(repository: WickRepository) {
                         onToggleHaptics = { repository.toggleHaptics() },
                         onRetryConnection = { repository.retryConnection() },
                         onToast = { toastMessage = it },
+                        onSetUserName = { repository.setUserName(it) },
+                        onRenameActivePlace = { repository.renamePlace(state.activePlace.id, it) },
+                        onToggleCircadian = { repository.toggleCircadian() },
                     )
                     "tab_1" -> RoutinesScreen(
                         state = state,
                         onToggleRoutine = { repository.toggleRoutine(it) },
                         onAddRoutine = { repository.addRoutine(it) },
+                        onRemoveRoutine = { repository.removeRoutine(it) },
                     )
                     "tab_2" -> WidgetsScreen(
                         state = state,
@@ -178,8 +227,9 @@ fun WickRoot(repository: WickRepository) {
                         onScanNearby = { repository.scanNearbyLights() },
                         onToggleAwayRelay = { repository.toggleAwayRelay() },
                         onAddDevice = { repository.addDevice(it) },
-                        onUpdateNetwork = { id, ip, tuyaId, tuyaKey ->
-                            repository.updateDeviceNetwork(id, ip, tuyaId, tuyaKey)
+                        onRemoveDevice = { repository.removeDevice(it) },
+                        onUpdateNetwork = { id, ip, tuyaId, tuyaKey, room, name ->
+                            repository.updateDeviceNetwork(id, ip, tuyaId, tuyaKey, room, name)
                         },
                     )
                     else -> HomeScreen(
@@ -191,6 +241,14 @@ fun WickRoot(repository: WickRepository) {
                         onSelectScene = { repository.applyScene(it) },
                         onNudgeBrightness = { repository.nudgeBrightness(it) },
                         onScrubBrightness = { repository.setBrightness(it) },
+                        onSelectPlace = { repository.selectPlace(it) },
+                        onAddPlace = { repository.addPlace(it) },
+                        onRenamePlace = { id, name -> repository.renamePlace(id, name) },
+                        onSelectRoom = { repository.selectRoom(it) },
+                        onSelectDeviceScope = { repository.selectDeviceScope(it) },
+                        onCancelSleepTimer = { repository.cancelSleepTimer() },
+                        onApplyCustomMood = { repository.applyCustomMood(it) },
+                        onRemoveCustomMood = { repository.removeCustomMood(it) },
                     )
                 }
             }

@@ -5,6 +5,8 @@ data class LightCommand(
     val brightness: Int? = null,
     val kelvin: Int? = null,
     val sceneId: Int? = null,
+    val rgb: Triple<Int, Int, Int>? = null,
+    val speed: Int? = null,
 )
 
 data class CommandResult(

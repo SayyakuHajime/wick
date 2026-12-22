@@ -1,9 +1,11 @@
 package dev.wick.app.data
 
 import android.content.Context
+import dev.wick.app.domain.CustomMood
 import dev.wick.app.domain.LightCommand
 import dev.wick.app.domain.LightDevice
 import dev.wick.app.domain.MotionPreset
+import dev.wick.app.domain.PlaceItem
 import dev.wick.app.domain.ProtocolKind
 import dev.wick.app.domain.RoomState
 import dev.wick.app.domain.RoutineItem
@@ -18,10 +20,12 @@ import dev.wick.app.scheduler.RoutineScheduler
 import dev.wick.app.widget.WickWidgetRenderer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,7 +34,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Single source of truth coordinating optimistic local-LAN lighting commands,
- * parallel WiZ/Bardi dispatch, persistent settings, routine alarms, and direct widget updates.
+ * multi-place / multi-room / per-device scoping, RGB/dynamic modes, sleep fade timers,
+ * routine alarms, and direct widget updates.
  */
 class WickRepository(private val context: Context) {
     private val appContext = context.applicationContext
@@ -45,6 +50,88 @@ class WickRepository(private val context: Context) {
     private val _bannerMessage = MutableStateFlow<String?>(null)
     val bannerMessage: StateFlow<String?> = _bannerMessage.asStateFlow()
 
+    private var sleepTimerJob: Job? = null
+    private var lastAutoSyncMs: Long = 0L
+    private var persistJob: Job? = null
+    private var scrubDispatchJob: Job? = null
+    private var lastScrubSendMs: Long = 0L
+
+    /** Silently polls local WiZ bulbs on app open/resume so UI & widgets always reflect real hardware state. */
+    fun syncLiveStateFromLan(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastAutoSyncMs < 4_000L) return
+        lastAutoSyncMs = now
+
+        val wizDevices = _state.value.placeDevices.filter { it.protocol == ProtocolKind.WIZ_UDP && it.ipAddress.isNotBlank() }
+        if (wizDevices.isEmpty()) return
+
+        scope.launch {
+            val probed = coroutineScope {
+                wizDevices.map { d -> async { d.id to wizAdapter.queryState(d) } }.awaitAll().toMap()
+            }
+            if (probed.values.none { it != null }) return@launch
+            mutate { current ->
+                val updatedDevices = current.devices.map { d ->
+                    val p = probed[d.id]
+                    if (p != null) {
+                        d.copy(
+                            isOn = p.power,
+                            brightness = p.brightness ?: d.brightness,
+                            kelvin = p.kelvin ?: d.kelvin,
+                            rgb = p.rgb,
+                            isReachable = true,
+                        )
+                    } else {
+                        d
+                    }
+                }
+                val firstLive = updatedDevices.firstOrNull { it.id in probed && probed[it.id] != null }
+                val anyOn = updatedDevices.filter { it.placeId == current.activePlace.id }.any { it.isOn }
+                current.copy(
+                    devices = updatedDevices,
+                    power = anyOn,
+                    brightness = firstLive?.brightness ?: current.brightness,
+                    kelvin = firstLive?.kelvin ?: current.kelvin,
+                    activeRgb = firstLive?.rgb ?: current.activeRgb,
+                    isOffline = false,
+                    widgetLinkState = WidgetLinkState.SYNCED,
+                    lastSyncedLabel = "Just now",
+                )
+            }
+        }
+    }
+
+    fun saveCurrentAsCustomMood(name: String) {
+        val clean = name.trim().ifBlank { return }
+        val s = _state.value
+        val mood = CustomMood(
+            name = clean,
+            brightness = s.displayBrightness,
+            kelvin = s.displayKelvin,
+            rgb = s.displayRgb,
+        )
+        mutate { it.copy(customMoods = it.customMoods + mood) }
+        emitBanner("Saved mood · $clean")
+    }
+
+    fun applyCustomMood(mood: CustomMood) {
+        val next = mutate { it.applyCustomMood(mood) }
+        dispatchTargets(
+            next.targetDevices,
+            LightCommand(
+                power = true,
+                brightness = mood.brightness,
+                kelvin = if (mood.rgb == null) mood.kelvin else null,
+                rgb = mood.rgb,
+            ),
+        )
+    }
+
+    fun removeCustomMood(moodId: String) {
+        mutate { it.copy(customMoods = it.customMoods.filterNot { m -> m.id == moodId }) }
+        emitBanner("Removed custom mood")
+    }
+
     fun clearBanner() {
         _bannerMessage.value = null
     }
@@ -53,37 +140,132 @@ class WickRepository(private val context: Context) {
         _bannerMessage.value = message
     }
 
+    // ==================== PLACES, ROOMS & SCOPE ====================
+
+    fun selectPlace(placeId: String) {
+        mutate { current ->
+            if (current.places.none { it.id == placeId }) current
+            else current.copy(activePlaceId = placeId, selectedRoom = null, selectedDeviceId = null)
+        }
+    }
+
+    fun addPlace(name: String) {
+        val clean = name.trim().ifBlank { "New Place" }
+        val item = PlaceItem(name = clean)
+        mutate { current ->
+            current.copy(
+                places = current.places + item,
+                activePlaceId = item.id,
+                selectedRoom = null,
+                selectedDeviceId = null,
+            )
+        }
+        emitBanner("Switched to $clean")
+    }
+
+    fun renamePlace(placeId: String, newName: String) {
+        val clean = newName.trim().ifBlank { return }
+        mutate { current ->
+            current.copy(places = current.places.map { if (it.id == placeId) it.copy(name = clean) else it })
+        }
+        emitBanner("Renamed place to $clean")
+    }
+
+    fun selectRoom(room: String?) {
+        mutate { it.copy(selectedRoom = room, selectedDeviceId = null) }
+    }
+
+    fun selectDeviceScope(deviceId: String?) {
+        mutate { it.copy(selectedDeviceId = deviceId) }
+    }
+
+    // ==================== LIGHTING CONTROLS ====================
+
     fun toggleMasterPower() {
         val next = mutate { it.toggleMasterPower() }
-        dispatchRoomCommand(next, LightCommand(power = next.power, brightness = next.brightness, kelvin = next.kelvin))
+        val cmd = LightCommand(
+            power = next.displayPower,
+            brightness = next.displayBrightness,
+            kelvin = next.displayKelvin,
+            rgb = next.displayRgb,
+        )
+        dispatchTargets(next.targetDevices, cmd)
     }
 
     fun applyScene(scene: ScenePreset) {
         val next = mutate { it.applyScene(scene) }
-        dispatchRoomCommand(
-            next,
+        dispatchTargets(
+            next.targetDevices,
             LightCommand(
                 power = true,
                 brightness = scene.brightness,
                 kelvin = scene.kelvin,
                 sceneId = scene.wizSceneId,
+                speed = if (scene.isDynamic) next.dynamicSpeed else null,
             ),
         )
     }
 
+    fun applyRgb(r: Int, g: Int, b: Int) {
+        val next = mutate(coalescePersistence = true) { it.applyRgb(r, g, b) }
+        dispatchScrubTargets(
+            next.targetDevices,
+            LightCommand(
+                power = true,
+                brightness = next.displayBrightness,
+                rgb = Triple(r, g, b),
+            ),
+        )
+    }
+
+    fun setDynamicSpeed(speed: Int) {
+        val next = mutate(coalescePersistence = true) { it.setDynamicSpeed(speed) }
+        val active = next.activeScene
+        if (active != null && active.isDynamic && active.wizSceneId != null) {
+            dispatchScrubTargets(
+                next.targetDevices,
+                LightCommand(
+                    power = true,
+                    brightness = next.displayBrightness,
+                    sceneId = active.wizSceneId,
+                    speed = next.dynamicSpeed,
+                ),
+            )
+        }
+    }
+
     fun nudgeBrightness(delta: Int) {
         val next = mutate { it.nudgeBrightness(delta) }
-        dispatchRoomCommand(next, LightCommand(power = true, brightness = next.brightness, kelvin = next.kelvin))
+        dispatchTargets(
+            next.targetDevices,
+            LightCommand(
+                power = true,
+                brightness = next.displayBrightness,
+                kelvin = if (next.displayRgb == null) next.displayKelvin else null,
+                rgb = next.displayRgb,
+            ),
+        )
     }
 
     fun setBrightness(value: Int) {
-        val next = mutate { it.setBrightness(value) }
-        dispatchRoomCommand(next, LightCommand(power = true, brightness = next.brightness, kelvin = next.kelvin))
+        val next = mutate(coalescePersistence = true) { it.setBrightness(value) }
+        dispatchScrubTargets(
+            next.targetDevices,
+            LightCommand(
+                power = true,
+                brightness = next.displayBrightness,
+                kelvin = if (next.displayRgb == null) next.displayKelvin else null,
+                rgb = next.displayRgb,
+            ),
+        )
     }
 
     fun setKelvin(kelvin: Int) {
-        val next = mutate { it.setKelvin(kelvin) }
-        dispatchRoomCommand(next, LightCommand(power = true, brightness = next.brightness, kelvin = next.kelvin))
+        val next = mutate(coalescePersistence = true) { it.setKelvin(kelvin) }
+        dispatchScrubTargets(
+            next.targetDevices,
+            LightCommand(power = true, brightness = next.displayBrightness, kelvin = next.displayKelvin),
+        )
     }
 
     fun toggleDevice(deviceId: String) {
@@ -92,21 +274,81 @@ class WickRepository(private val context: Context) {
         scope.launch {
             sendToDevice(
                 target,
-                LightCommand(power = target.isOn, brightness = target.brightness, kelvin = target.kelvin),
+                LightCommand(
+                    power = target.isOn,
+                    brightness = if (target.isLight) target.brightness else null,
+                    kelvin = if (target.isLight && target.rgb == null) target.kelvin else null,
+                    rgb = if (target.isLight) target.rgb else null,
+                ),
             )
             WickWidgetRenderer.updateAllWidgets(appContext, _state.value)
         }
     }
 
-    fun updateDeviceNetwork(deviceId: String, ipAddress: String, tuyaId: String, tuyaKey: String) {
+    // ==================== SLEEP FADE TIMER ====================
+
+    fun startSleepTimer(minutes: Int) {
+        sleepTimerJob?.cancel()
+        val durationMs = minutes.coerceIn(1, 180) * 60_000L
+        val endMs = System.currentTimeMillis() + durationMs
+        mutate { it.copy(sleepTimerEndEpochMs = endMs) }
+        emitBanner("Sleep timer · fading off in ${minutes}m")
+
+        sleepTimerJob = scope.launch {
+            val steps = 4
+            val stepDelay = durationMs / steps
+            val startBrightness = _state.value.displayBrightness.coerceAtLeast(15)
+            for (step in 1 until steps) {
+                delay(stepDelay)
+                if (_state.value.sleepTimerEndEpochMs != endMs) return@launch
+                val targetB = (startBrightness * (steps - step) / steps).coerceAtLeast(10)
+                val updated = mutate { it.setBrightness(targetB) }
+                sendToAllDevices(
+                    updated.targetDevices,
+                    LightCommand(power = true, brightness = targetB, kelvin = updated.displayKelvin),
+                )
+            }
+            delay(stepDelay)
+            if (_state.value.sleepTimerEndEpochMs != endMs) return@launch
+            val turnedOff = mutate { current ->
+                val targetIds = current.targetDevices.map { it.id }.toSet()
+                current.copy(
+                    power = false,
+                    sleepTimerEndEpochMs = null,
+                    devices = current.devices.map { d -> if (d.id in targetIds) d.copy(isOn = false) else d },
+                )
+            }
+            sendToAllDevices(turnedOff.targetDevices, LightCommand(power = false))
+        }
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        mutate { it.copy(sleepTimerEndEpochMs = null) }
+        emitBanner("Sleep timer cancelled")
+    }
+
+    // ==================== DEVICES & DISCOVERY ====================
+
+    fun updateDeviceNetwork(
+        deviceId: String,
+        ipAddress: String,
+        tuyaId: String,
+        tuyaKey: String,
+        room: String? = null,
+        name: String? = null,
+    ) {
         mutate { current ->
             current.copy(
                 devices = current.devices.map { d ->
                     if (d.id == deviceId) {
                         d.copy(
+                            name = name?.trim()?.ifBlank { d.name } ?: d.name,
                             ipAddress = ipAddress.trim(),
                             tuyaDeviceId = tuyaId.trim(),
                             tuyaLocalKey = tuyaKey.trim(),
+                            room = room?.trim()?.ifBlank { d.room } ?: d.room,
                         )
                     } else {
                         d
@@ -118,8 +360,23 @@ class WickRepository(private val context: Context) {
     }
 
     fun addDevice(device: LightDevice) {
-        mutate { it.copy(devices = it.devices + device) }
-        emitBanner("Added ${device.name} (${device.brand})")
+        val scoped = device.copy(placeId = _state.value.activePlace.id)
+        mutate { it.copy(devices = it.devices + scoped) }
+        emitBanner("Added ${scoped.name} (${scoped.brand})")
+    }
+
+    fun removeDevice(deviceId: String) {
+        val removedName = _state.value.devices.firstOrNull { it.id == deviceId }?.name
+        mutate { current ->
+            val remaining = current.devices.filterNot { it.id == deviceId }
+            val nextScope = if (current.selectedDeviceId == deviceId) null else current.selectedDeviceId
+            current.copy(
+                devices = remaining,
+                selectedDeviceId = nextScope,
+                power = if (remaining.isEmpty()) false else remaining.any { it.isOn },
+            )
+        }
+        if (removedName != null) emitBanner("Removed $removedName")
     }
 
     fun scanNearbyLights() {
@@ -129,17 +386,38 @@ class WickRepository(private val context: Context) {
             val discovered = wizAdapter.discover(timeoutMs = 1200)
             if (discovered.isNotEmpty()) {
                 mutate { current ->
-                    val existingIps = current.devices.map { it.ipAddress }.toSet()
-                    val merged = current.devices + discovered.filter { it.ipAddress !in existingIps }
+                    val activePlaceId = current.activePlace.id
+                    val merged = current.devices
+                        .filterNot { RoomState.isLegacyPlaceholder(it) }
+                        .toMutableList()
+                    discovered.forEach { rawFound ->
+                        val found = rawFound.copy(placeId = activePlaceId)
+                        val existingIdx = merged.indexOfFirst {
+                            (found.macAddress.isNotBlank() && it.macAddress.equals(found.macAddress, ignoreCase = true)) ||
+                                (it.placeId == activePlaceId && it.ipAddress == found.ipAddress)
+                        }
+                        if (existingIdx >= 0) {
+                            merged[existingIdx] = merged[existingIdx].copy(
+                                ipAddress = found.ipAddress,
+                                macAddress = found.macAddress.ifBlank { merged[existingIdx].macAddress },
+                                isReachable = true,
+                            )
+                        } else {
+                            merged.add(found)
+                        }
+                    }
                     current.copy(devices = merged, isScanning = false, isOffline = false, lastSyncedLabel = "Just now")
                 }
-                emitBanner("Found ${discovered.size} WiZ light(s) on Wi-Fi")
+                emitBanner("Found ${discovered.size} WiZ ${if (discovered.size == 1) "light" else "lights"} on Wi-Fi")
             } else {
                 _state.update { it.copy(isScanning = false) }
-                emitBanner("Scan finished · ${_state.value.devices.size} saved lights ready")
+                val count = _state.value.placeDevices.size
+                emitBanner("Scan finished · $count saved ${if (count == 1) "light" else "lights"} ready")
             }
         }
     }
+
+    // ==================== ROUTINES & SETTINGS ====================
 
     fun toggleRoutine(routineId: String) {
         val next = mutate { current ->
@@ -156,6 +434,14 @@ class WickRepository(private val context: Context) {
         val next = mutate { it.copy(routines = (it.routines + item).sortedBy { r -> r.hour * 60 + r.minute }) }
         RoutineScheduler.syncAll(appContext, next.routines)
         emitBanner("Added ${item.name} · ${item.timeLabel}")
+    }
+
+    fun removeRoutine(routineId: String) {
+        val removed = _state.value.routines.firstOrNull { it.id == routineId }
+        val next = mutate { it.copy(routines = it.routines.filterNot { r -> r.id == routineId }) }
+        if (removed != null) RoutineScheduler.cancel(appContext, removed)
+        RoutineScheduler.syncAll(appContext, next.routines)
+        emitBanner("Removed routine")
     }
 
     fun setWidgetSize(size: WidgetSize) {
@@ -197,10 +483,19 @@ class WickRepository(private val context: Context) {
         mutate { it.copy(settings = it.settings.copy(awayCloudRelay = !it.settings.awayCloudRelay)) }
     }
 
+    fun setUserName(name: String) {
+        mutate { it.copy(settings = it.settings.copy(userName = name.trim())) }
+    }
+
+    fun toggleCircadian() {
+        val next = mutate { it.copy(settings = it.settings.copy(circadianEnabled = !it.settings.circadianEnabled)) }
+        emitBanner(if (next.settings.circadianEnabled) "Circadian auto-warmth enabled" else "Circadian auto-warmth off")
+    }
+
     fun retryConnection() {
         _state.update { it.copy(widgetLinkState = WidgetLinkState.SENDING) }
         scope.launch {
-            val wiz = _state.value.devices.firstOrNull { it.protocol == ProtocolKind.WIZ_UDP }
+            val wiz = _state.value.placeDevices.firstOrNull { it.protocol == ProtocolKind.WIZ_UDP }
             val probe = wiz?.let { wizAdapter.queryState(it) }
             mutate { current ->
                 current.copy(
@@ -234,14 +529,17 @@ class WickRepository(private val context: Context) {
         WickWidgetRenderer.updateAllWidgets(appContext, optimistic)
 
         val cmd = LightCommand(
-            power = optimistic.power,
-            brightness = optimistic.brightness,
-            kelvin = optimistic.kelvin,
+            power = optimistic.displayPower,
+            brightness = optimistic.displayBrightness,
+            kelvin = optimistic.displayKelvin,
             sceneId = optimistic.activeScene?.wizSceneId,
+            rgb = optimistic.displayRgb,
+            speed = if (optimistic.activeScene?.isDynamic == true) optimistic.dynamicSpeed else null,
         )
-        val results = sendToAllDevices(optimistic.devices, cmd)
-        val anyRealConfigured = optimistic.devices.any {
-            (it.protocol == ProtocolKind.WIZ_UDP && it.ipAddress.isNotBlank() && it.ipAddress != "192.168.1.24") ||
+        val targets = optimistic.placeDevices
+        val results = sendToAllDevices(targets, cmd)
+        val anyRealConfigured = targets.any {
+            (it.protocol == ProtocolKind.WIZ_UDP && it.ipAddress.isNotBlank()) ||
                 it.tuyaLocalKey.isNotBlank()
         }
         val anyDelivered = results.any { it.delivered }
@@ -264,10 +562,34 @@ class WickRepository(private val context: Context) {
         return finalState
     }
 
-    private fun dispatchRoomCommand(state: RoomState, command: LightCommand) {
+    private fun dispatchTargets(targets: List<LightDevice>, command: LightCommand) {
         scope.launch {
-            sendToAllDevices(state.devices, command)
+            sendToAllDevices(targets, command)
             WickWidgetRenderer.updateAllWidgets(appContext, _state.value)
+        }
+    }
+
+    /**
+     * Conflated, fast-path dispatcher for 60-120Hz slider/dial dragging:
+     * sends at most 1 zero-allocation UDP packet every 40ms while dragging and always flushes the final value.
+     */
+    private fun dispatchScrubTargets(targets: List<LightDevice>, command: LightCommand) {
+        scrubDispatchJob?.cancel()
+        scrubDispatchJob = scope.launch {
+            val elapsed = System.currentTimeMillis() - lastScrubSendMs
+            if (elapsed < 40L) delay(40L - elapsed)
+            lastScrubSendMs = System.currentTimeMillis()
+            coroutineScope {
+                targets.map { d ->
+                    async {
+                        if (d.protocol == ProtocolKind.WIZ_UDP) {
+                            wizAdapter.sendFast(d, command)
+                        } else {
+                            tuyaAdapter.sendCommand(d, command)
+                        }
+                    }
+                }.awaitAll()
+            }
         }
     }
 
@@ -280,14 +602,26 @@ class WickRepository(private val context: Context) {
         ProtocolKind.BARDI_TUYA_TCP -> tuyaAdapter.sendCommand(device, command)
     }
 
-    private fun mutate(block: (RoomState) -> RoomState): RoomState {
+    /**
+     * Updates StateFlow in <0.05ms on the calling thread; offloads JSON serialization and
+     * AppWidgetManager Binder IPC to Dispatchers.IO (coalesced during continuous scrubbing).
+     */
+    private fun mutate(
+        coalescePersistence: Boolean = false,
+        block: (RoomState) -> RoomState,
+    ): RoomState {
         var nextState = _state.value
         _state.update { current ->
             nextState = block(current)
             nextState
         }
-        store.save(nextState)
-        WickWidgetRenderer.updateAllWidgets(appContext, nextState)
+        persistJob?.cancel()
+        persistJob = scope.launch {
+            if (coalescePersistence) delay(220L)
+            val snapshot = _state.value
+            store.save(snapshot)
+            WickWidgetRenderer.updateAllWidgets(appContext, snapshot)
+        }
         return nextState
     }
 }

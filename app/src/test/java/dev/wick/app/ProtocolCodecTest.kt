@@ -49,6 +49,30 @@ class ProtocolCodecTest {
     }
 
     @Test
+    fun wizSetPilotRgbAndDynamicSpeedEncodeCleanly() {
+        val rgbJson = JSONObject(
+            ProtocolCodec.buildWizSetPilotJson(
+                LightCommand(power = true, brightness = 70, rgb = Triple(255, 110, 40)),
+            ),
+        )
+        val rgbParams = rgbJson.getJSONObject("params")
+        assertEquals(255, rgbParams.getInt("r"))
+        assertEquals(110, rgbParams.getInt("g"))
+        assertEquals(40, rgbParams.getInt("b"))
+        assertFalse(rgbParams.has("temp"))
+
+        val dynJson = JSONObject(
+            ProtocolCodec.buildWizSetPilotJson(
+                LightCommand(power = true, brightness = 42, sceneId = 5, speed = 150),
+            ),
+        )
+        val dynParams = dynJson.getJSONObject("params")
+        assertEquals(5, dynParams.getInt("sceneId"))
+        assertEquals(150, dynParams.getInt("speed"))
+        assertFalse(dynParams.has("temp"))
+    }
+
+    @Test
     fun wizSetPilotPowerOffSendsMinimalPayload() {
         val json = JSONObject(
             ProtocolCodec.buildWizSetPilotJson(
@@ -120,6 +144,42 @@ class ProtocolCodecTest {
         )
         assertFalse(offJson.getJSONObject("dps").getBoolean("20"))
         assertFalse(offJson.getJSONObject("dps").has("22"))
+
+        val rgbJson = JSONObject(
+            ProtocolCodec.buildTuyaDpsJson(
+                deviceId = "bf1234567890",
+                command = LightCommand(power = true, brightness = 80, rgb = Triple(255, 0, 0)),
+                epochSeconds = 1700000002L,
+            ),
+        )
+        val rgbDps = rgbJson.getJSONObject("dps")
+        assertEquals("colour", rgbDps.getString("21"))
+        assertEquals(12, rgbDps.getString("24").length)
+
+        val plugJson = JSONObject(
+            ProtocolCodec.buildTuyaDpsJson(
+                deviceId = "plug123",
+                command = LightCommand(power = true),
+                epochSeconds = 1700000003L,
+                isPlug = true,
+            ),
+        )
+        assertTrue(plugJson.getJSONObject("dps").getBoolean("1"))
+        assertFalse(plugJson.getJSONObject("dps").has("20"))
+    }
+
+    @Test
+    fun localLanIpValidationAcceptsPrivateAndRejectsPublicOrInvalidHosts() {
+        assertTrue(ProtocolCodec.isValidLocalLanIp("192.168.110.86"))
+        assertTrue(ProtocolCodec.isValidLocalLanIp("10.0.0.12"))
+        assertTrue(ProtocolCodec.isValidLocalLanIp("172.16.4.9"))
+        assertTrue(ProtocolCodec.isValidLocalLanIp("169.254.1.5"))
+
+        assertFalse(ProtocolCodec.isValidLocalLanIp("8.8.8.8"))
+        assertFalse(ProtocolCodec.isValidLocalLanIp("172.32.0.1"))
+        assertFalse(ProtocolCodec.isValidLocalLanIp("example.com"))
+        assertFalse(ProtocolCodec.isValidLocalLanIp("999.168.1.1"))
+        assertFalse(ProtocolCodec.isValidLocalLanIp(""))
     }
 
     @Test

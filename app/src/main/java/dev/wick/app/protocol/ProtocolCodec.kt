@@ -19,6 +19,19 @@ object ProtocolCodec {
     private const val TUYA_PREFIX = 0x000055AA
     private const val TUYA_SUFFIX = 0x0000AA55
 
+    /** Validates that a target host is a local RFC1918 / link-local IPv4 address (no DNS or public internet egress). */
+    fun isValidLocalLanIp(ip: String): Boolean {
+        val parts = ip.trim().split('.')
+        if (parts.size != 4) return false
+        val octets = parts.map { it.toIntOrNull() ?: return false }
+        if (octets.any { it !in 0..255 }) return false
+        val (a, b, _, _) = octets
+        return a == 10 ||
+            (a == 192 && b == 168) ||
+            (a == 172 && b in 16..31) ||
+            (a == 169 && b == 254)
+    }
+
     // ==================== PHILIPS WIZ (UDP 38899) ====================
 
     fun buildWizGetPilotJson(): String =
@@ -28,10 +41,20 @@ object ProtocolCodec {
         val params = JSONObject().put("state", command.power)
         if (command.power) {
             command.brightness?.let { params.put("dimming", it.coerceIn(10, 100)) }
-            if (command.sceneId != null) {
-                params.put("sceneId", command.sceneId)
-            } else {
-                command.kelvin?.let { params.put("temp", it.coerceIn(2200, 6500)) }
+            when {
+                command.sceneId != null -> {
+                    params.put("sceneId", command.sceneId)
+                    command.speed?.let { params.put("speed", it.coerceIn(10, 200)) }
+                }
+                command.rgb != null -> {
+                    val (r, g, b) = command.rgb
+                    params.put("r", r.coerceIn(0, 255))
+                    params.put("g", g.coerceIn(0, 255))
+                    params.put("b", b.coerceIn(0, 255))
+                }
+                else -> {
+                    command.kelvin?.let { params.put("temp", it.coerceIn(2200, 6500)) }
+                }
             }
         }
         return JSONObject()
@@ -49,7 +72,17 @@ object ProtocolCodec {
             val dimming = if (result.has("dimming")) result.optInt("dimming").coerceIn(1, 100) else null
             val temp = if (result.has("temp")) result.optInt("temp").coerceIn(2000, 6500) else null
             val sceneId = if (result.has("sceneId")) result.optInt("sceneId") else null
-            LightCommand(power = state, brightness = dimming, kelvin = temp, sceneId = sceneId)
+            val speed = if (result.has("speed")) result.optInt("speed").coerceIn(10, 200) else null
+            val rgb = if (result.has("r") && result.has("g") && result.has("b")) {
+                Triple(
+                    result.optInt("r").coerceIn(0, 255),
+                    result.optInt("g").coerceIn(0, 255),
+                    result.optInt("b").coerceIn(0, 255),
+                )
+            } else {
+                null
+            }
+            LightCommand(power = state, brightness = dimming, kelvin = temp, sceneId = sceneId, rgb = rgb, speed = speed)
         }.getOrNull()
     }
 
@@ -77,12 +110,49 @@ object ProtocolCodec {
         return (2000 + (clamped * 4500) / 1000).coerceIn(2000, 6500)
     }
 
-    fun buildTuyaDpsJson(deviceId: String, command: LightCommand, epochSeconds: Long): String {
-        val dps = JSONObject().put("20", command.power)
-        if (command.power) {
-            dps.put("21", "white")
-            command.brightness?.let { dps.put("22", brightnessToTuyaDps(it)) }
-            command.kelvin?.let { dps.put("23", kelvinToTuyaDps(it)) }
+    /** Encodes RGB (0..255) + brightness (1..100%) into Tuya v2 DPS 24 12-char HSV hex (HHHHSSSSVVVV). */
+    fun rgbToTuyaHsvHex(r: Int, g: Int, b: Int, brightnessPercent: Int = 100): String {
+        val rf = r.coerceIn(0, 255) / 255f
+        val gf = g.coerceIn(0, 255) / 255f
+        val bf = b.coerceIn(0, 255) / 255f
+        val max = maxOf(rf, gf, bf)
+        val min = minOf(rf, gf, bf)
+        val delta = max - min
+        val hue = when {
+            delta == 0f -> 0f
+            max == rf -> 60f * (((gf - bf) / delta) % 6f)
+            max == gf -> 60f * (((bf - rf) / delta) + 2f)
+            else -> 60f * (((rf - gf) / delta) + 4f)
+        }.let { if (it < 0f) it + 360f else it }
+        val sat = if (max == 0f) 0f else delta / max
+        val hInt = hue.toInt().coerceIn(0, 360)
+        val sInt = (sat * 1000f).toInt().coerceIn(0, 1000)
+        val vInt = (brightnessPercent.coerceIn(1, 100) * 10).coerceIn(10, 1000)
+        return "%04x%04x%04x".format(hInt, sInt, vInt)
+    }
+
+    fun buildTuyaDpsJson(
+        deviceId: String,
+        command: LightCommand,
+        epochSeconds: Long,
+        isPlug: Boolean = false,
+    ): String {
+        val dps = if (isPlug) {
+            JSONObject().put("1", command.power)
+        } else {
+            JSONObject().put("20", command.power).apply {
+                if (command.power) {
+                    if (command.rgb != null) {
+                        val (r, g, b) = command.rgb
+                        put("21", "colour")
+                        put("24", rgbToTuyaHsvHex(r, g, b, command.brightness ?: 100))
+                    } else {
+                        put("21", "white")
+                        command.brightness?.let { put("22", brightnessToTuyaDps(it)) }
+                        command.kelvin?.let { put("23", kelvinToTuyaDps(it)) }
+                    }
+                }
+            }
         }
         return JSONObject()
             .put("devId", deviceId)

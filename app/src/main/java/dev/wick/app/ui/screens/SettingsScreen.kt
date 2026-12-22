@@ -21,7 +21,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +58,9 @@ import dev.wick.app.ui.theme.wickColors
 fun SettingsScreen(
     state: RoomState,
     onBack: () -> Unit,
+    onSetUserName: (String) -> Unit,
+    onRenameActivePlace: (String) -> Unit,
+    onToggleCircadian: () -> Unit,
     onSelectSkyTheme: (SkyTheme) -> Unit,
     onSelectMotion: (MotionPreset) -> Unit,
     onToggleSolidGlass: () -> Unit,
@@ -65,6 +71,8 @@ fun SettingsScreen(
     val c = wickColors
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    var showNameDialog by remember { mutableStateOf(false) }
+    var showPlaceDialog by remember { mutableStateOf(false) }
 
     fun checkBatteryUnrestricted(): Boolean {
         val pm = context.getSystemService(PowerManager::class.java)
@@ -108,6 +116,29 @@ fun SettingsScreen(
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.size(48.dp))
+            }
+        }
+
+        // Home & Lighting
+        item {
+            SettingsCard(title = "Home & Lighting") {
+                SettingsValueRow(
+                    title = "Greeting name",
+                    value = state.settings.userName.ifBlank { "None (time only)" },
+                    onClick = { showNameDialog = true },
+                )
+                SettingsValueRow(
+                    title = "Active place",
+                    value = state.homeName,
+                    onClick = { showPlaceDialog = true },
+                )
+                SettingsToggleRow(
+                    title = "Circadian auto-warmth",
+                    subtitle = "Match warmth & brightness to time of day when turning on",
+                    checked = state.settings.circadianEnabled,
+                    accent = c.amber.accent,
+                    onToggle = onToggleCircadian,
+                )
             }
         }
 
@@ -317,6 +348,90 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+
+    if (showNameDialog) {
+        var nameDraft by remember { mutableStateOf(state.settings.userName) }
+        AlertDialog(
+            onDismissRequest = { showNameDialog = false },
+            title = { Text("Greeting name") },
+            text = {
+                OutlinedTextField(
+                    value = nameDraft,
+                    onValueChange = { nameDraft = it },
+                    label = { Text("Name (leave blank for time only)") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSetUserName(nameDraft.trim())
+                        showNameDialog = false
+                    },
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNameDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showPlaceDialog) {
+        var placeDraft by remember { mutableStateOf(state.homeName) }
+        AlertDialog(
+            onDismissRequest = { showPlaceDialog = false },
+            title = { Text("Active place") },
+            text = {
+                OutlinedTextField(
+                    value = placeDraft,
+                    onValueChange = { placeDraft = it },
+                    label = { Text("Place name") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = placeDraft.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onRenameActivePlace(trimmed)
+                        }
+                        showPlaceDialog = false
+                    },
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPlaceDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SettingsValueRow(
+    title: String,
+    value: String,
+    onClick: () -> Unit,
+) {
+    val c = wickColors
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(c.chip)
+            .border(1.dp, c.chipBorder, shape)
+            .springPressable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, color = c.ink, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+            Text(text = value, color = c.inkMuted, fontSize = 12.sp)
+        }
+        WickIcon(glyph = WickGlyph.CHEVRON, tint = c.inkMuted, size = 16.dp)
     }
 }
 

@@ -7,10 +7,11 @@ import dev.wick.app.WickApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class RoutineReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        val app = context.applicationContext as WickApp
+        val app = context.applicationContext as? WickApp ?: return
         val repo = app.repository
         when (intent?.action) {
             Intent.ACTION_BOOT_COMPLETED -> {
@@ -21,7 +22,9 @@ class RoutineReceiver : BroadcastReceiver() {
                 val pending = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
-                        repo.executeWidgetCommand("scene", sceneId)
+                        withTimeoutOrNull(4_500L) {
+                            repo.executeWidgetCommand("scene", sceneId)
+                        }
                         RoutineScheduler.syncAll(context, repo.state.value.routines)
                     } finally {
                         pending.finish()

@@ -12,6 +12,11 @@ import java.util.Calendar
  * Schedules daily on-device local lighting routines using AlarmManager (zero cloud dependency).
  */
 object RoutineScheduler {
+    fun cancel(context: Context, routine: RoutineItem) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        alarmManager.cancel(buildPendingIntent(context, routine))
+    }
+
     fun syncAll(context: Context, routines: List<RoutineItem>) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         routines.forEach { routine ->
@@ -19,7 +24,7 @@ object RoutineScheduler {
             if (!routine.enabled) {
                 alarmManager.cancel(pi)
             } else {
-                val triggerAt = nextTriggerMillis(routine.hour, routine.minute)
+                val triggerAt = nextTriggerMillis(routine.hour, routine.minute, routine.daysOfWeek)
                 val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
                 if (canExact) {
                     alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
@@ -30,7 +35,7 @@ object RoutineScheduler {
         }
     }
 
-    private fun nextTriggerMillis(hour: Int, minute: Int): Long {
+    private fun nextTriggerMillis(hour: Int, minute: Int, daysOfWeek: Set<Int> = emptySet()): Long {
         val now = Calendar.getInstance()
         val target = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, hour)
@@ -38,6 +43,14 @@ object RoutineScheduler {
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
             if (before(now)) add(Calendar.DAY_OF_YEAR, 1)
+        }
+        if (daysOfWeek.isNotEmpty() && daysOfWeek.size < 7) {
+            repeat(7) {
+                val calDay = target.get(Calendar.DAY_OF_WEEK) // Sun=1, Mon=2..Sat=7
+                val isoDay = if (calDay == Calendar.SUNDAY) 7 else calDay - 1 // Mon=1..Sun=7
+                if (isoDay in daysOfWeek) return target.timeInMillis
+                target.add(Calendar.DAY_OF_YEAR, 1)
+            }
         }
         return target.timeInMillis
     }
