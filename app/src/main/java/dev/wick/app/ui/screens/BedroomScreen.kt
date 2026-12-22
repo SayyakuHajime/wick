@@ -71,8 +71,11 @@ import dev.wick.app.ui.components.BrightnessArcDial
 import dev.wick.app.ui.components.ExpressiveBentoTile
 import dev.wick.app.ui.components.GlassCircleButton
 import dev.wick.app.ui.components.SingleLampHeroCard
+import dev.wick.app.ui.components.WickBottomSheet
 import dev.wick.app.ui.components.WickGlyph
 import dev.wick.app.ui.components.WickIcon
+import dev.wick.app.ui.components.WickSheetButton
+import dev.wick.app.ui.components.WickTextField
 import dev.wick.app.ui.components.springPressable
 import dev.wick.app.ui.theme.Feel
 import dev.wick.app.ui.theme.kelvinOrbColors
@@ -136,15 +139,8 @@ fun BedroomScreen(
 
     var modeTab by remember {
         mutableIntStateOf(
-            when {
-                state.displayRgb != null && state.activeScene == null -> 1
-                state.activeScene != null && state.activeScene !in ScenePreset.HomeMoods -> 2
-                else -> 0
-            },
+            if (state.displayRgb != null && state.activeScene == null) 1 else 0,
         )
-    }
-    var selectedCategory by remember {
-        mutableStateOf(state.activeScene?.category ?: SceneCategory.DAILY)
     }
 
     val initialRgb = state.displayRgb ?: Triple(0xFF, 0x6B, 0x4A)
@@ -241,8 +237,8 @@ fun BedroomScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // 3-segment pill bar with smooth animated fill
-                val tabs = listOf("White", "Color", "Modes")
+                // 2-segment pill bar: White | Color (Presets live in their own top-level tab)
+                val tabs = listOf("White", "Color")
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -402,7 +398,7 @@ fun BedroomScreen(
                         }
                     }
 
-                    1 -> {
+                    else -> {
                         // Tab 1 — Color (WiZ Local RGB)
                         val activeRgb = state.displayRgb ?: Triple(0xFF, 0x6B, 0x4A)
                         val previewColor = Color(activeRgb.first, activeRgb.second, activeRgb.third)
@@ -570,216 +566,6 @@ fun BedroomScreen(
                                     inactiveTrackColor = Color.Transparent,
                                 ),
                             )
-                        }
-                    }
-
-                    else -> {
-                        // Tab 2 — Curated Photographic Preset Gallery (Daily · Relax · Vibe)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            SceneCategory.entries.forEach { cat ->
-                                val activeCat = selectedCategory == cat
-                                val bg by animateColorAsState(
-                                    if (activeCat) c.amber.container else c.chip,
-                                    tween(200),
-                                    label = "catBg_${cat.name}",
-                                )
-                                val border by animateColorAsState(
-                                    if (activeCat) c.amber.accent else c.chipBorder,
-                                    tween(200),
-                                    label = "catBorder_${cat.name}",
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(34.dp)
-                                        .clip(CircleShape)
-                                        .background(bg)
-                                        .border(1.dp, border, CircleShape)
-                                        .springPressable {
-                                            feel(Feel.TICK)
-                                            selectedCategory = cat
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = cat.label,
-                                        color = if (activeCat) c.amber.accent else c.inkSoft,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
-
-                        AnimatedContent(
-                            targetState = selectedCategory,
-                            transitionSpec = {
-                                (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 18 }) togetherWith
-                                    fadeOut(tween(120))
-                            },
-                            label = "sceneCategoryGrid",
-                        ) { cat ->
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                ScenePreset.forCategory(cat).chunked(2).forEach { pair ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        pair.forEach { preset ->
-                                            val isActive = state.displayPower && state.activeScene == preset
-                                            val tileShape = RoundedCornerShape(20.dp)
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .height(106.dp)
-                                                    .clip(tileShape)
-                                                    .springPressable(isCard = true) {
-                                                        feel(Feel.TICK)
-                                                        onSelectScene(preset)
-                                                    },
-                                            ) {
-                                                Image(
-                                                    painter = painterResource(id = presetBackgroundRes(preset)),
-                                                    contentDescription = preset.label,
-                                                    contentScale = ContentScale.Crop,
-                                                    colorFilter = ColorFilter.colorMatrix(
-                                                        ColorMatrix().apply { setToSaturation(1.12f) },
-                                                    ),
-                                                    modifier = Modifier.fillMaxSize(),
-                                                )
-                                                // Crystal-clear top half; feathered dark scrim strictly behind bottom text
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .background(
-                                                            Brush.verticalGradient(
-                                                                colorStops = arrayOf(
-                                                                    0.0f to Color.Transparent,
-                                                                    0.48f to Color.Transparent,
-                                                                    0.74f to Color(0x52080A12),
-                                                                    1.0f to Color(0xCC080A12),
-                                                                ),
-                                                            ),
-                                                        ),
-                                                )
-                                                // Subtle top specular glass rim
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .border(
-                                                            width = if (isActive) 2.dp else 1.dp,
-                                                            brush = if (isActive) {
-                                                                Brush.linearGradient(
-                                                                    listOf(c.powerOnBg, Color(0xFFFDE68A)),
-                                                                )
-                                                            } else {
-                                                                Brush.verticalGradient(
-                                                                    listOf(Color(0x38FFFFFF), Color(0x0AFFFFFF)),
-                                                                )
-                                                            },
-                                                            shape = tileShape,
-                                                        ),
-                                                )
-                                                if (isActive || preset.isDynamic) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .align(Alignment.TopEnd)
-                                                            .padding(10.dp)
-                                                            .clip(CircleShape)
-                                                            .background(
-                                                                if (isActive) c.powerOnBg else Color(0x880B0E17),
-                                                            )
-                                                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                                                    ) {
-                                                        Text(
-                                                            text = if (isActive) "ON" else "LIVE",
-                                                            color = if (isActive) Color(0xFF0B0E17) else Color(0xFFFDE68A),
-                                                            fontSize = 9.sp,
-                                                            fontWeight = FontWeight.ExtraBold,
-                                                        )
-                                                    }
-                                                }
-                                                Column(
-                                                    modifier = Modifier
-                                                        .align(Alignment.BottomStart)
-                                                        .padding(12.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                                ) {
-                                                    Text(
-                                                        text = preset.label,
-                                                        color = Color.White,
-                                                        fontSize = 14.5.sp,
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                    Text(
-                                                        text = preset.subtitle,
-                                                        color = Color(0xFFD6DFEE),
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (state.activeScene?.isDynamic == true) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 4.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "Motion speed",
-                                        color = c.inkSoft,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    Text(
-                                        text = "${state.dynamicSpeed}%",
-                                        color = c.ink,
-                                        style = TextStyle(fontFeatureSettings = "tnum"),
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                    )
-                                }
-                                Slider(
-                                    value = state.dynamicSpeed.toFloat(),
-                                    onValueChange = {
-                                        val stepped = it.roundToInt().coerceIn(10, 200)
-                                        if (stepped % 10 == 0 && stepped != state.dynamicSpeed) {
-                                            feel(Feel.TICK)
-                                        }
-                                        onSpeedChange(stepped)
-                                    },
-                                    valueRange = 10f..200f,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = Color.White,
-                                        activeTrackColor = c.amber.accent,
-                                        inactiveTrackColor = c.track,
-                                    ),
-                                )
-                            }
                         }
                     }
                 }
@@ -1068,65 +854,38 @@ private fun SaveCustomMoodDialog(
     onSave: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val c = wickColors
-    var moodName by remember { mutableStateOf("My Mood") }
+    var moodName by remember { mutableStateOf("") }
     val trimmed = moodName.trim()
-    val canSave = trimmed.isNotEmpty()
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = c.card,
-        titleContentColor = c.ink,
-        textContentColor = c.inkSoft,
-        shape = RoundedCornerShape(26.dp),
-        title = {
-            Text(
-                text = "Save as mood",
-                color = c.ink,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.ExtraBold,
+    WickBottomSheet(
+        title = "Save as mood",
+        subtitle = "Keep this brightness and color in your Presets",
+        onDismiss = onDismiss,
+    ) {
+        WickTextField(
+            value = moodName,
+            onValueChange = { if (it.length <= 24) moodName = it },
+            label = "Mood name",
+            placeholder = "Late Study",
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            WickSheetButton(
+                label = "Cancel",
+                primary = false,
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
             )
-        },
-        text = {
-            OutlinedTextField(
-                value = moodName,
-                onValueChange = { moodName = it },
-                label = { Text("Mood name") },
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = c.ink,
-                    unfocusedTextColor = c.ink,
-                    focusedBorderColor = c.amber.accent,
-                    unfocusedBorderColor = c.cardBorder,
-                    focusedLabelColor = c.inkSoft,
-                    unfocusedLabelColor = c.inkMuted,
-                    cursorColor = c.ink,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-        confirmButton = {
-            TextButton(
-                enabled = canSave,
+            WickSheetButton(
+                label = "Save mood",
+                enabled = trimmed.isNotEmpty(),
                 onClick = { onSave(trimmed) },
-            ) {
-                Text(
-                    text = "Save",
-                    color = if (canSave) c.ink else c.inkMuted,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(
-                    text = "Cancel",
-                    color = c.inkSoft,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        },
-    )
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
 }
 
 @Composable
@@ -1200,20 +959,3 @@ private fun BrightnessSliderRow(
     }
 }
 
-private fun presetBackgroundRes(preset: ScenePreset): Int = when (preset) {
-    ScenePreset.WAKE_UP -> R.drawable.bg_preset_wakeup
-    ScenePreset.FOCUS -> R.drawable.bg_preset_focus
-    ScenePreset.READING -> R.drawable.bg_preset_reading
-    ScenePreset.BRIGHT, ScenePreset.DAY -> R.drawable.bg_preset_bright
-    ScenePreset.RELAX, ScenePreset.EVENING -> R.drawable.bg_preset_relax
-    ScenePreset.COZY -> R.drawable.bg_preset_cozy
-    ScenePreset.WIND_DOWN, ScenePreset.NIGHT, ScenePreset.SUNSET -> R.drawable.bg_preset_winddown
-    ScenePreset.DEEP_RED -> R.drawable.bg_preset_deepred
-    ScenePreset.MOVIE -> R.drawable.bg_preset_movie
-    ScenePreset.GAMING -> R.drawable.bg_preset_gaming
-    ScenePreset.SPA, ScenePreset.OCEAN -> R.drawable.bg_preset_spa
-    ScenePreset.TOKYO -> R.drawable.bg_preset_tokyo
-    ScenePreset.CANDLELIGHT -> R.drawable.bg_preset_candlelight
-    ScenePreset.FIREPLACE -> R.drawable.bg_preset_fireplace
-    ScenePreset.PARTY -> R.drawable.bg_preset_party
-}

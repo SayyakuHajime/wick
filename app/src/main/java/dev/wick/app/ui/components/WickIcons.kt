@@ -216,10 +216,32 @@ fun WickIcon(
                 drawArc(tint, -55f, 290f, false, Offset(w * 0.18f, h * 0.22f), Size(w * 0.64f, h * 0.64f), style = stroke)
             }
             WickGlyph.SETTINGS -> {
-                val c = Offset(w * 0.5f, h * 0.5f)
-                drawCircle(fillSoft, radius = w * 0.18f, center = c)
-                drawCircle(tint, radius = w * 0.18f, center = c, style = stroke)
-                drawCircle(tint, radius = w * 0.33f, center = c, style = Stroke(width = sw, pathEffect = PathEffect.dashPathEffect(floatArrayOf(w * 0.13f, w * 0.12f))))
+                val cx = w * 0.5f
+                val cy = h * 0.5f
+                val rOuter = w * 0.41f
+                val rInner = w * 0.30f
+                val teeth = 8
+                val gear = Path()
+                for (i in 0 until teeth) {
+                    val base = i * (2.0 * Math.PI / teeth) - Math.PI / 2.0
+                    val step = (2.0 * Math.PI / teeth)
+                    val a0 = base - step * 0.24
+                    val a1 = base - step * 0.14
+                    val a2 = base + step * 0.14
+                    val a3 = base + step * 0.24
+                    val p0 = Offset(cx + (rInner * cos(a0)).toFloat(), cy + (rInner * sin(a0)).toFloat())
+                    val p1 = Offset(cx + (rOuter * cos(a1)).toFloat(), cy + (rOuter * sin(a1)).toFloat())
+                    val p2 = Offset(cx + (rOuter * cos(a2)).toFloat(), cy + (rOuter * sin(a2)).toFloat())
+                    val p3 = Offset(cx + (rInner * cos(a3)).toFloat(), cy + (rInner * sin(a3)).toFloat())
+                    if (i == 0) gear.moveTo(p0.x, p0.y) else gear.lineTo(p0.x, p0.y)
+                    gear.lineTo(p1.x, p1.y)
+                    gear.lineTo(p2.x, p2.y)
+                    gear.lineTo(p3.x, p3.y)
+                }
+                gear.close()
+                drawPath(gear, fillSoft)
+                drawPath(gear, tint, style = Stroke(width = sw * 0.92f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawCircle(tint, radius = w * 0.14f, center = Offset(cx, cy), style = Stroke(width = sw * 0.92f))
             }
             WickGlyph.BACK -> {
                 val p = Path().apply {

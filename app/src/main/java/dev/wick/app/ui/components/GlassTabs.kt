@@ -40,6 +40,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -103,7 +105,7 @@ fun GlassTabs(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .height(58.dp)
             .graphicsLayer {
                 scaleX = barScale
                 scaleY = barScale
@@ -200,15 +202,16 @@ fun GlassTabs(
                             scaleY = activeSwell
                         },
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                    verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
                 ) {
-                    WickIcon(glyph = item.glyph, tint = ink, size = 20.dp)
-                    Spacer(Modifier.height(2.dp))
+                    WickIcon(glyph = item.glyph, tint = ink, size = 19.dp)
                     Text(
                         text = item.label,
                         color = ink,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
+                        lineHeight = 12.sp,
                         fontWeight = FontWeight.Bold,
+                        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

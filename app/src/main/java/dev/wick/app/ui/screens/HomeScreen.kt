@@ -54,8 +54,11 @@ import dev.wick.app.ui.components.AnimatedNumberText
 import dev.wick.app.ui.components.ExpressiveBentoTile
 import dev.wick.app.ui.components.GlassCircleButton
 import dev.wick.app.ui.components.GlowingOrb
+import dev.wick.app.ui.components.WickBottomSheet
 import dev.wick.app.ui.components.WickGlyph
 import dev.wick.app.ui.components.WickIcon
+import dev.wick.app.ui.components.WickSheetButton
+import dev.wick.app.ui.components.WickTextField
 import dev.wick.app.ui.components.springPressable
 import dev.wick.app.ui.theme.Feel
 import dev.wick.app.ui.theme.kelvinOrbColors
@@ -70,6 +73,7 @@ fun HomeScreen(
     state: RoomState,
     onOpenSettings: () -> Unit,
     onOpenBedroom: () -> Unit,
+    onOpenPresets: () -> Unit = {},
     onOpenRoutines: () -> Unit,
     onTogglePower: () -> Unit,
     onSelectScene: (ScenePreset) -> Unit,
@@ -417,42 +421,77 @@ fun HomeScreen(
             }
         }
 
-        // 2x2 Expressive Bento Mood Tiles
+        // 2x2 Photographic Quick Presets (reuses crystal-clear PresetPhotoCard)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "QUICK PRESETS",
+                        color = c.inkMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.9.sp,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .springPressable(onClick = onOpenPresets)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            text = "All 14",
+                            color = c.amber.accent,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        WickIcon(WickGlyph.CHEVRON, c.amber.accent, size = 12.dp)
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MoodCard(
-                        preset = ScenePreset.EVENING,
-                        tone = c.amber,
-                        glyph = WickGlyph.EVENING,
-                        isActive = displayPower && state.activeScene == ScenePreset.EVENING,
-                        onClick = { onSelectScene(ScenePreset.EVENING) },
+                    PresetPhotoCard(
+                        preset = ScenePreset.RELAX,
+                        isActive = displayPower && (state.activeScene == ScenePreset.RELAX || state.activeScene == ScenePreset.EVENING),
+                        onClick = {
+                            feel(Feel.TICK)
+                            onSelectScene(ScenePreset.RELAX)
+                        },
                         modifier = Modifier.weight(1f),
                     )
-                    MoodCard(
+                    PresetPhotoCard(
                         preset = ScenePreset.COZY,
-                        tone = c.peach,
-                        glyph = WickGlyph.LAMP,
                         isActive = displayPower && state.activeScene == ScenePreset.COZY,
-                        onClick = { onSelectScene(ScenePreset.COZY) },
+                        onClick = {
+                            feel(Feel.TICK)
+                            onSelectScene(ScenePreset.COZY)
+                        },
                         modifier = Modifier.weight(1f),
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MoodCard(
-                        preset = ScenePreset.NIGHT,
-                        tone = c.plum,
-                        glyph = WickGlyph.MOON,
-                        isActive = displayPower && state.activeScene == ScenePreset.NIGHT,
-                        onClick = { onSelectScene(ScenePreset.NIGHT) },
+                    PresetPhotoCard(
+                        preset = ScenePreset.WIND_DOWN,
+                        isActive = displayPower && (state.activeScene == ScenePreset.WIND_DOWN || state.activeScene == ScenePreset.NIGHT),
+                        onClick = {
+                            feel(Feel.TICK)
+                            onSelectScene(ScenePreset.WIND_DOWN)
+                        },
                         modifier = Modifier.weight(1f),
                     )
-                    MoodCard(
-                        preset = ScenePreset.DAY,
-                        tone = c.jade,
-                        glyph = WickGlyph.SUN,
-                        isActive = displayPower && state.activeScene == ScenePreset.DAY,
-                        onClick = { onSelectScene(ScenePreset.DAY) },
+                    PresetPhotoCard(
+                        preset = ScenePreset.BRIGHT,
+                        isActive = displayPower && (state.activeScene == ScenePreset.BRIGHT || state.activeScene == ScenePreset.DAY),
+                        onClick = {
+                            feel(Feel.TICK)
+                            onSelectScene(ScenePreset.BRIGHT)
+                        },
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -668,145 +707,126 @@ private fun PlaceSwitcherDialog(
     onDismiss: () -> Unit,
 ) {
     val c = wickColors
-    var newPlaceName by remember { mutableStateOf("") }
-    var renameText by remember(activePlace.id, activePlace.name) { mutableStateOf(activePlace.name) }
+    var editMode by remember { mutableStateOf<String?>(null) } // null | "add" | "rename"
+    var draft by remember { mutableStateOf("") }
 
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = c.ink,
-        unfocusedTextColor = c.ink,
-        focusedBorderColor = c.amber.accent,
-        unfocusedBorderColor = c.cardBorder,
-        focusedLabelColor = c.inkSoft,
-        unfocusedLabelColor = c.inkMuted,
-        cursorColor = c.ink,
-    )
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = c.card,
-        titleContentColor = c.ink,
-        textContentColor = c.inkSoft,
-        shape = RoundedCornerShape(26.dp),
-        title = {
-            Text(
-                text = "Places",
-                color = c.ink,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.ExtraBold,
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Existing places list
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    places.forEach { place ->
-                        val isActive = place.id == activePlace.id
-                        val count = lightCountForPlace(place.id)
-                        val countLabel = if (count == 1) "1 light" else "$count lights"
-                        val rowShape = RoundedCornerShape(14.dp)
-                        Row(
+    WickBottomSheet(
+        title = "Switch place",
+        subtitle = "Each place keeps its own rooms and lamps",
+        onDismiss = onDismiss,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            places.forEach { place ->
+                val isActive = place.id == activePlace.id
+                val count = lightCountForPlace(place.id)
+                val countLabel = if (count == 1) "1 light" else "$count lights"
+                val rowShape = RoundedCornerShape(16.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(rowShape)
+                        .background(if (isActive) c.amber.container else c.chip)
+                        .border(
+                            width = if (isActive) 1.5.dp else 1.dp,
+                            color = if (isActive) c.amber.accent else c.chipBorder,
+                            shape = rowShape,
+                        )
+                        .springPressable(onClick = { onSelectPlace(place.id) })
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(rowShape)
-                                .background(if (isActive) c.actionBg else c.chip)
-                                .then(
-                                    if (isActive) Modifier else Modifier.border(1.dp, c.chipBorder, rowShape),
-                                )
-                                .springPressable(onClick = { onSelectPlace(place.id) })
-                                .padding(horizontal = 13.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = place.name,
-                                color = if (isActive) c.actionInk else c.ink,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = countLabel,
-                                color = if (isActive) c.actionInk.copy(alpha = 0.72f) else c.inkSoft,
-                                style = TextStyle(fontFeatureSettings = "tnum"),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(if (isActive) c.amber.accent else c.inkMuted.copy(alpha = 0.4f)),
+                        )
+                        Text(
+                            text = place.name,
+                            color = c.ink,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = countLabel,
+                        color = if (isActive) c.amber.accent else c.inkSoft,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+
+        if (editMode == null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                WickSheetButton(
+                    label = "+ New place",
+                    primary = false,
+                    onClick = {
+                        draft = ""
+                        editMode = "add"
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                WickSheetButton(
+                    label = "Rename",
+                    primary = false,
+                    onClick = {
+                        draft = activePlace.name
+                        editMode = "rename"
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        } else {
+            val isRename = editMode == "rename"
+            val trimmed = draft.trim()
+            val canConfirm = trimmed.isNotEmpty() && (!isRename || trimmed != activePlace.name)
+            WickTextField(
+                value = draft,
+                onValueChange = { if (it.length <= 32) draft = it },
+                label = if (isRename) "Rename ${activePlace.name}" else "New place name",
+                placeholder = if (isRename) null else "Home, Studio, Dorm…",
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                WickSheetButton(
+                    label = "Cancel",
+                    primary = false,
+                    onClick = { editMode = null },
+                    modifier = Modifier.weight(1f),
+                )
+                WickSheetButton(
+                    label = if (isRename) "Save" else "Add place",
+                    enabled = canConfirm,
+                    onClick = {
+                        if (isRename) {
+                            onRenamePlace(activePlace.id, trimmed)
+                        } else {
+                            onAddPlace(trimmed)
                         }
-                    }
-                }
-
-                HorizontalDivider(color = c.cardBorder)
-
-                // Rename current place
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = renameText,
-                        onValueChange = { renameText = it },
-                        label = { Text("Rename current") },
-                        singleLine = true,
-                        colors = fieldColors,
-                        modifier = Modifier.weight(1f),
-                    )
-                    val trimmedRename = renameText.trim()
-                    val canRename = trimmedRename.isNotEmpty() && trimmedRename != activePlace.name
-                    TextButton(
-                        enabled = canRename,
-                        onClick = { onRenamePlace(activePlace.id, trimmedRename) },
-                    ) {
-                        Text(
-                            text = "Save",
-                            color = if (canRename) c.ink else c.inkMuted,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
-
-                // Add new place
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = newPlaceName,
-                        onValueChange = { newPlaceName = it },
-                        label = { Text("Add place") },
-                        placeholder = { Text("Home, Studio…", color = c.inkMuted) },
-                        singleLine = true,
-                        colors = fieldColors,
-                        modifier = Modifier.weight(1f),
-                    )
-                    val trimmedNew = newPlaceName.trim()
-                    val canAdd = trimmedNew.isNotEmpty()
-                    TextButton(
-                        enabled = canAdd,
-                        onClick = {
-                            onAddPlace(trimmedNew)
-                            newPlaceName = ""
-                        },
-                    ) {
-                        Text(
-                            text = "Add",
-                            color = if (canAdd) c.ink else c.inkMuted,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
+                        editMode = null
+                    },
+                    modifier = Modifier.weight(1f),
+                )
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Done", color = c.ink, fontWeight = FontWeight.Bold)
-            }
-        },
-    )
+        }
+    }
 }
 
 @Composable

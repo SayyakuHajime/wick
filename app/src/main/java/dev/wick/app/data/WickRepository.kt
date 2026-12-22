@@ -437,6 +437,16 @@ class WickRepository(private val context: Context) {
         emitBanner("Added ${item.name} · ${item.timeLabel}")
     }
 
+    fun updateRoutine(item: RoutineItem) {
+        val next = mutate { current ->
+            val updated = current.routines.map { r -> if (r.id == item.id) item else r }
+                .sortedBy { r -> r.hour * 60 + r.minute }
+            current.copy(routines = updated)
+        }
+        RoutineScheduler.syncAll(appContext, next.routines)
+        emitBanner("Saved ${item.name} · ${item.timeLabel}")
+    }
+
     fun removeRoutine(routineId: String) {
         val removed = _state.value.routines.firstOrNull { it.id == routineId }
         val next = mutate { it.copy(routines = it.routines.filterNot { r -> r.id == routineId }) }

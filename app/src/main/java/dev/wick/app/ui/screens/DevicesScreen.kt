@@ -16,10 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,8 +40,12 @@ import dev.wick.app.ui.components.GlassCircleButton
 import dev.wick.app.ui.components.PrimaryActionPill
 import dev.wick.app.ui.components.SemanticSwitch
 import dev.wick.app.ui.components.SingleLampHeroCard
+import dev.wick.app.ui.components.WickBottomSheet
+import dev.wick.app.ui.components.WickChoiceRow
 import dev.wick.app.ui.components.WickGlyph
 import dev.wick.app.ui.components.WickIcon
+import dev.wick.app.ui.components.WickSheetButton
+import dev.wick.app.ui.components.WickTextField
 import dev.wick.app.ui.components.springPressable
 import dev.wick.app.ui.theme.wickColors
 import java.util.UUID
@@ -174,74 +176,90 @@ fun DevicesScreen(
             )
         }
 
-        // Two Quiet Utility Rows (Away from home + expandable Local keys & IP for power users)
+        // Grouped Utility Section (matches SettingsScreen visual hierarchy)
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val shape = RoundedCornerShape(20.dp)
-                Row(
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "CONNECTION & KEYS",
+                    color = c.inkMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.9.sp,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+                val shape = RoundedCornerShape(22.dp)
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(shape)
                         .background(c.card)
-                        .border(1.dp, c.cardBorder, shape)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .border(1.dp, c.cardBorder, shape),
                 ) {
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(13.dp))
-                            .background(c.sky.container),
-                        contentAlignment = Alignment.Center,
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        WickIcon(WickGlyph.DEVICES, c.sky.accent, size = 19.dp)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Away from home", color = c.ink, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
-                        Text("Control off Wi-Fi", color = c.inkSoft, fontSize = 12.sp)
-                    }
-                    SemanticSwitch(
-                        checked = state.settings.awayCloudRelay,
-                        activeColor = Color(0xFF10B981),
-                        onCheckedChange = { onToggleAwayRelay() },
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(c.card)
-                        .border(1.dp, c.cardBorder, shape)
-                        .springPressable(isCard = true) { showNetSheet = true }
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(13.dp))
-                            .background(c.chip),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        WickIcon(WickGlyph.KEY, c.inkSoft, size = 19.dp)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Local keys & IP", color = c.ink, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
-                        val count = state.placeDevices.size
-                        Text(
-                            text = when (count) {
-                                0 -> "No devices configured yet"
-                                1 -> "1 device ready on Wi-Fi"
-                                else -> "$count devices ready on Wi-Fi"
-                            },
-                            color = c.inkSoft,
-                            fontSize = 12.sp,
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(c.sky.accent.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            WickIcon(WickGlyph.DEVICES, c.sky.accent, size = 16.dp)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Away from home", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text("Control lights off local Wi-Fi", color = c.inkMuted, fontSize = 11.5.sp)
+                        }
+                        SemanticSwitch(
+                            checked = state.settings.awayCloudRelay,
+                            activeColor = Color(0xFF10B981),
+                            onCheckedChange = { onToggleAwayRelay() },
                         )
                     }
-                    WickIcon(WickGlyph.CHEVRON, c.inkSoft, size = 18.dp)
+
+                    HorizontalDivider(
+                        color = c.cardBorder.copy(alpha = 0.65f),
+                        thickness = 1.dp,
+                        modifier = Modifier.padding(start = 58.dp, end = 14.dp),
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .springPressable { showNetSheet = true }
+                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(c.amber.accent.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            WickIcon(WickGlyph.KEY, c.amber.accent, size = 16.dp)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Device settings & IPs", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            val count = state.placeDevices.size
+                            Text(
+                                text = when (count) {
+                                    0 -> "No devices configured yet"
+                                    1 -> "1 device ready on Wi-Fi"
+                                    else -> "$count devices ready on Wi-Fi"
+                                },
+                                color = c.inkMuted,
+                                fontSize = 11.5.sp,
+                            )
+                        }
+                        WickIcon(WickGlyph.CHEVRON, c.inkMuted, size = 14.dp)
+                    }
                 }
             }
         }
@@ -280,6 +298,7 @@ private fun AddDeviceDialog(
     onDismiss: () -> Unit,
     onAdd: (LightDevice) -> Unit,
 ) {
+    val c = wickColors
     var name by remember { mutableStateOf("Desk lamp") }
     var room by remember { mutableStateOf("Bedroom") }
     var ip by remember { mutableStateOf("192.168.1.40") }
@@ -288,6 +307,10 @@ private fun AddDeviceDialog(
     var tuyaId by remember { mutableStateOf("") }
     var tuyaKey by remember { mutableStateOf("") }
 
+    val protocolOptions = listOf(
+        "Philips WiZ" to false,
+        "Bardi / Tuya" to true,
+    )
     val formOptions = listOf(
         "Ceiling" to LampForm.CEILING_DOWNLIGHT,
         "Lamp" to LampForm.BEDSIDE_LAMP,
@@ -295,60 +318,68 @@ private fun AddDeviceDialog(
         "Plug" to LampForm.SMART_PLUG,
     )
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add device") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { isBardi = false }) { Text(if (!isBardi) "• Philips WiZ" else "Philips WiZ") }
-                    TextButton(onClick = { isBardi = true }) { Text(if (isBardi) "• Bardi / Tuya" else "Bardi / Tuya") }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    formOptions.forEach { (label, form) ->
-                        TextButton(
-                            onClick = { selectedForm = form },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                        ) {
-                            Text(if (selectedForm == form) "• $label" else label, fontSize = 12.sp)
-                        }
+    WickBottomSheet(
+        title = "Add device",
+        subtitle = "Connect directly over local Wi-Fi",
+        onDismiss = onDismiss,
+    ) {
+        Text("Protocol", color = c.inkSoft, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        WickChoiceRow(
+            options = protocolOptions,
+            selected = isBardi,
+            onSelect = { isBardi = it },
+        )
+        Text("Fixture type", color = c.inkSoft, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        WickChoiceRow(
+            options = formOptions,
+            selected = selectedForm,
+            onSelect = { selectedForm = it },
+        )
+        WickTextField(value = name, onValueChange = { name = it }, label = "Name", placeholder = "Desk lamp")
+        WickTextField(value = room, onValueChange = { room = it }, label = "Room", placeholder = "Bedroom")
+        WickTextField(value = ip, onValueChange = { ip = it }, label = "Local IP", placeholder = "192.168.1.40")
+        if (isBardi) {
+            WickTextField(value = tuyaId, onValueChange = { tuyaId = it }, label = "Tuya Device ID")
+            WickTextField(value = tuyaKey, onValueChange = { tuyaKey = it }, label = "Tuya localKey (16 chars)")
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            WickSheetButton(
+                label = "Cancel",
+                primary = false,
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+            )
+            WickSheetButton(
+                label = "Add device",
+                onClick = {
+                    val capability = if (selectedForm == LampForm.SMART_PLUG) {
+                        DeviceCapability.SMART_PLUG
+                    } else {
+                        DeviceCapability.LIGHT_RGBTW
                     }
-                }
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true)
-                OutlinedTextField(value = room, onValueChange = { room = it }, label = { Text("Room") }, singleLine = true)
-                OutlinedTextField(value = ip, onValueChange = { ip = it }, label = { Text("Local IP") }, singleLine = true)
-                if (isBardi) {
-                    OutlinedTextField(value = tuyaId, onValueChange = { tuyaId = it }, label = { Text("Tuya Device ID") }, singleLine = true)
-                    OutlinedTextField(value = tuyaKey, onValueChange = { tuyaKey = it }, label = { Text("Tuya localKey (16 chars)") }, singleLine = true)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val capability = if (selectedForm == LampForm.SMART_PLUG) {
-                    DeviceCapability.SMART_PLUG
-                } else {
-                    DeviceCapability.LIGHT_RGBTW
-                }
-                onAdd(
-                    LightDevice(
-                        id = UUID.randomUUID().toString(),
-                        name = name.ifBlank { "Light" },
-                        room = room.trim().ifBlank { "Bedroom" },
-                        brand = if (isBardi) "Bardi" else "WiZ",
-                        protocol = if (isBardi) ProtocolKind.BARDI_TUYA_TCP else ProtocolKind.WIZ_UDP,
-                        form = selectedForm,
-                        ipAddress = ip.trim(),
-                        placeId = activePlaceId,
-                        capability = capability,
-                        tuyaDeviceId = tuyaId.trim(),
-                        tuyaLocalKey = tuyaKey.trim(),
-                    ),
-                )
-            }) { Text("Add") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+                    onAdd(
+                        LightDevice(
+                            id = UUID.randomUUID().toString(),
+                            name = name.ifBlank { "Light" },
+                            room = room.trim().ifBlank { "Bedroom" },
+                            brand = if (isBardi) "Bardi" else "WiZ",
+                            protocol = if (isBardi) ProtocolKind.BARDI_TUYA_TCP else ProtocolKind.WIZ_UDP,
+                            form = selectedForm,
+                            ipAddress = ip.trim(),
+                            placeId = activePlaceId,
+                            capability = capability,
+                            tuyaDeviceId = tuyaId.trim(),
+                            tuyaLocalKey = tuyaKey.trim(),
+                        ),
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
 }
 
 @Composable
@@ -358,13 +389,25 @@ private fun LocalKeysDialog(
     onSave: (String, String, String, String, String, String) -> Unit,
     onRemove: (String) -> Unit,
 ) {
+    val c = wickColors
     if (devices.isEmpty()) {
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text("Local keys & IP") },
-            text = { Text("No devices saved yet. Tap Find nearby lights or + to add one first.") },
-            confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        )
+        WickBottomSheet(
+            title = "Device settings",
+            subtitle = "No devices saved yet",
+            onDismiss = onDismiss,
+        ) {
+            Text(
+                text = "Tap Find nearby lights or + to add a lamp first.",
+                color = c.inkSoft,
+                fontSize = 13.5.sp,
+            )
+            WickSheetButton(
+                label = "Close",
+                primary = false,
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         return
     }
 
@@ -375,54 +418,53 @@ private fun LocalKeysDialog(
     var tuyaId by remember(selected) { mutableStateOf(selected.tuyaDeviceId) }
     var tuyaKey by remember(selected) { mutableStateOf(selected.tuyaLocalKey) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Local keys & IP") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (devices.size > 1) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        devices.forEach { d ->
-                            TextButton(onClick = { selected = d }) {
-                                Text(if (selected.id == d.id) "• ${d.name}" else d.name)
-                            }
-                        }
-                    }
-                }
-                Text(
-                    text = if (selected.protocol == ProtocolKind.WIZ_UDP) {
-                        "Protocol: WiZ Local UDP 38899 (no key needed)"
-                    } else {
-                        "Protocol: Bardi / Tuya Local TCP 6668 (v${selected.tuyaVersion})"
-                    },
-                    fontSize = 12.sp,
-                )
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true)
-                OutlinedTextField(value = room, onValueChange = { room = it }, label = { Text("Room") }, singleLine = true)
-                OutlinedTextField(value = ip, onValueChange = { ip = it }, label = { Text("IP address") }, singleLine = true)
-                if (selected.protocol == ProtocolKind.BARDI_TUYA_TCP) {
-                    OutlinedTextField(value = tuyaId, onValueChange = { tuyaId = it }, label = { Text("Tuya Device ID") }, singleLine = true)
-                    OutlinedTextField(value = tuyaKey, onValueChange = { tuyaKey = it }, label = { Text("Tuya localKey") }, singleLine = true)
-                }
-            }
+    WickBottomSheet(
+        title = "Device settings",
+        subtitle = if (selected.protocol == ProtocolKind.WIZ_UDP) {
+            "WiZ Local UDP 38899 · no key needed"
+        } else {
+            "Bardi / Tuya Local TCP 6668 (v${selected.tuyaVersion})"
         },
-        confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { onRemove(selected.id) }) { Text("Remove") }
-                TextButton(
-                    onClick = {
-                        onSave(
-                            selected.id,
-                            ip,
-                            tuyaId,
-                            tuyaKey,
-                            room.trim().ifBlank { "Bedroom" },
-                            name.trim().ifBlank { selected.name },
-                        )
-                    },
-                ) { Text("Save") }
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
+        onDismiss = onDismiss,
+    ) {
+        if (devices.size > 1) {
+            WickChoiceRow(
+                options = devices.map { it.name to it },
+                selected = selected,
+                onSelect = { selected = it },
+            )
+        }
+        WickTextField(value = name, onValueChange = { name = it }, label = "Name")
+        WickTextField(value = room, onValueChange = { room = it }, label = "Room")
+        WickTextField(value = ip, onValueChange = { ip = it }, label = "IP address")
+        if (selected.protocol == ProtocolKind.BARDI_TUYA_TCP) {
+            WickTextField(value = tuyaId, onValueChange = { tuyaId = it }, label = "Tuya Device ID")
+            WickTextField(value = tuyaKey, onValueChange = { tuyaKey = it }, label = "Tuya localKey")
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            WickSheetButton(
+                label = "Remove",
+                destructive = true,
+                onClick = { onRemove(selected.id) },
+                modifier = Modifier.weight(1f),
+            )
+            WickSheetButton(
+                label = "Save",
+                onClick = {
+                    onSave(
+                        selected.id,
+                        ip,
+                        tuyaId,
+                        tuyaKey,
+                        room.trim().ifBlank { "Bedroom" },
+                        name.trim().ifBlank { selected.name },
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
 }

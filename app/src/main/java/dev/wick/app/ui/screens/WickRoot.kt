@@ -67,8 +67,8 @@ private enum class ChildRoute {
 
 private val TopTabs = listOf(
     GlassTabItem("home", "Home", WickGlyph.HOME),
+    GlassTabItem("presets", "Presets", WickGlyph.SPARK),
     GlassTabItem("routines", "Routines", WickGlyph.ROUTINES),
-    GlassTabItem("widgets", "Widgets", WickGlyph.WIDGETS),
     GlassTabItem("devices", "Devices", WickGlyph.DEVICES),
 )
 
@@ -206,20 +206,21 @@ fun WickRoot(repository: WickRepository) {
                         onRenameActivePlace = { repository.renamePlace(state.activePlace.id, it) },
                         onToggleCircadian = { repository.toggleCircadian() },
                     )
-                    "tab_1" -> RoutinesScreen(
+                    "tab_1" -> PresetsScreen(
+                        state = state,
+                        onTogglePower = { repository.toggleMasterPower() },
+                        onSelectScene = { repository.applyScene(it) },
+                        onSpeedChange = { repository.setDynamicSpeed(it) },
+                        onSaveCustomMood = { repository.saveCurrentAsCustomMood(it) },
+                        onApplyCustomMood = { repository.applyCustomMood(it) },
+                        onRemoveCustomMood = { repository.removeCustomMood(it) },
+                    )
+                    "tab_2" -> RoutinesScreen(
                         state = state,
                         onToggleRoutine = { repository.toggleRoutine(it) },
                         onAddRoutine = { repository.addRoutine(it) },
+                        onUpdateRoutine = { repository.updateRoutine(it) },
                         onRemoveRoutine = { repository.removeRoutine(it) },
-                    )
-                    "tab_2" -> WidgetsScreen(
-                        state = state,
-                        onSelectSize = { repository.setWidgetSize(it) },
-                        onToggleShortcut = { repository.toggleWidgetShortcut(it) },
-                        onTogglePower = { repository.toggleMasterPower() },
-                        onSelectScene = { repository.applyScene(it) },
-                        onNudge = { repository.nudgeBrightness(it) },
-                        onPinMessage = { toastMessage = it },
                     )
                     "tab_3" -> DevicesScreen(
                         state = state,
@@ -236,7 +237,8 @@ fun WickRoot(repository: WickRepository) {
                         state = state,
                         onOpenSettings = { childRoute = ChildRoute.SETTINGS },
                         onOpenBedroom = { childRoute = ChildRoute.BEDROOM },
-                        onOpenRoutines = { selectedTab = 1 },
+                        onOpenPresets = { selectedTab = 1 },
+                        onOpenRoutines = { selectedTab = 2 },
                         onTogglePower = { repository.toggleMasterPower() },
                         onSelectScene = { repository.applyScene(it) },
                         onNudgeBrightness = { repository.nudgeBrightness(it) },
