@@ -12,6 +12,7 @@
 
   <p>
     <a href="#why-i-built-wick">Story</a> ·
+    <a href="#screenshots">Screenshots</a> ·
     <a href="#design--feel">Design</a> ·
     <a href="#whats-inside">Screens</a> ·
     <a href="#how-it-stays-fast">Local LAN</a> ·
@@ -28,6 +29,21 @@ Turning off a bedroom lamp should feel like flipping a switch, not waiting on a 
 Using the stock Philips WiZ app every day kept getting on my nerves. The delay between tapping a button and the light actually reacting felt way too long, and the interface itself always felt pretty meh: cluttered, dated, and nowhere near something I enjoyed opening at night.
 
 I wanted a lighting app that did two things right: respond immediately over local Wi-Fi, and actually match my own design taste. Modern, calm, and tactile, with home-screen widgets I can trust when I'm half asleep. Since my setup also touches Bardi / Tuya lamps, I added direct local Tuya support too so everything lives in one place with no cloud hop and no separate home server to maintain.
+
+---
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/media/screenshots/home.png" alt="Wick Home Screen" width="240" />
+  <img src="docs/media/screenshots/tune-white.png" alt="Wick White & Direct-Drag Dial" width="240" />
+  <img src="docs/media/screenshots/tune-color.png" alt="Wick Local WiZ RGB Color" width="240" />
+</p>
+<p align="center">
+  <img src="docs/media/screenshots/tune-modes.png" alt="Wick WiZ Dynamic Modes" width="240" />
+  <img src="docs/media/screenshots/devices.png" alt="Wick Devices Screen" width="240" />
+  <img src="docs/media/screenshots/widgets.png" alt="Wick Adaptive Home-Screen Widgets" width="240" />
+</p>
 
 ---
 
