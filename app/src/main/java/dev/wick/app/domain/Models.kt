@@ -42,6 +42,12 @@ data class CustomMood(
         get() = if (rgb != null) "$brightness% · Color" else "$brightness% · $kelvin K"
 }
 
+enum class SceneCategory(val label: String) {
+    DAILY("Daily"),
+    RELAX("Relax"),
+    VIBE("Vibe"),
+}
+
 enum class ScenePreset(
     val id: String,
     val label: String,
@@ -50,25 +56,50 @@ enum class ScenePreset(
     val kelvin: Int,
     val wizSceneId: Int? = null,
     val isDynamic: Boolean = false,
+    val rgb: Triple<Int, Int, Int>? = null,
+    val category: SceneCategory = SceneCategory.RELAX,
 ) {
-    EVENING("evening", "Evening", "64% · Warm", 64, 3000),
-    COZY("cozy", "Cozy", "36% · Soft", 36, 2400, wizSceneId = 6),
-    NIGHT("night", "Night", "8% · Sleep", 8, 2100, wizSceneId = 14),
-    DAY("day", "Day", "100% · Crisp", 100, 5000, wizSceneId = 12),
-    MOVIE("movie", "Movie", "22% · Dim", 22, 2200, wizSceneId = 18),
-    FOCUS("focus", "Focus", "90% · Clear", 90, 4600, wizSceneId = 15),
-    RELAX("relax", "Relax", "45% · Warm", 45, 2700, wizSceneId = 16),
-    CANDLELIGHT("candlelight", "Candlelight", "30% · Flicker", 30, 2100, wizSceneId = 29, isDynamic = true),
-    FIREPLACE("fireplace", "Fireplace", "42% · Ember", 42, 2200, wizSceneId = 5, isDynamic = true),
-    SUNSET("sunset", "Sunset", "55% · Glow", 55, 2300, wizSceneId = 3, isDynamic = true),
-    OCEAN("ocean", "Ocean", "50% · Drift", 50, 5200, wizSceneId = 1, isDynamic = true);
+    // Home 4 + legacy
+    EVENING("evening", "Evening", "64% · Warm", 64, 3000, category = SceneCategory.RELAX),
+    COZY("cozy", "Cozy", "36% · Soft", 36, 2400, wizSceneId = 6, category = SceneCategory.RELAX),
+    NIGHT("night", "Night", "8% · Sleep", 8, 2100, wizSceneId = 14, category = SceneCategory.RELAX),
+    DAY("day", "Day", "100% · Crisp", 100, 5000, wizSceneId = 12, category = SceneCategory.DAILY),
+    MOVIE("movie", "Movie", "22% · Dim", 22, 2200, wizSceneId = 18, category = SceneCategory.VIBE),
+
+    // Daily & Task
+    WAKE_UP("wakeup", "Wake Up", "70% · Sunrise", 70, 4000, wizSceneId = 9, category = SceneCategory.DAILY),
+    FOCUS("focus", "Focus", "90% · Study", 90, 4600, wizSceneId = 15, category = SceneCategory.DAILY),
+    READING("reading", "Reading", "65% · Page", 65, 2900, category = SceneCategory.DAILY),
+    BRIGHT("bright", "Bright", "100% · Clean", 100, 4100, category = SceneCategory.DAILY),
+
+    // Relax & Sleep
+    RELAX("relax", "Relax", "45% · Unwind", 45, 2700, wizSceneId = 16, category = SceneCategory.RELAX),
+    WIND_DOWN("winddown", "Wind Down", "20% · Amber", 20, 2200, wizSceneId = 10, category = SceneCategory.RELAX),
+    DEEP_RED("deepred", "Deep Red", "10% · Midnight", 10, 2100, rgb = Triple(255, 28, 12), category = SceneCategory.RELAX),
+
+    // Vibe & Entertainment
+    GAMING("gaming", "Gaming", "32% · Bias", 32, 3000, rgb = Triple(90, 70, 255), category = SceneCategory.VIBE),
+    SPA("spa", "Spa", "40% · Calm", 40, 3200, wizSceneId = 7, isDynamic = true, category = SceneCategory.VIBE),
+    TOKYO("tokyo", "Tokyo", "45% · Neon", 45, 3000, rgb = Triple(185, 65, 255), category = SceneCategory.VIBE),
+    CANDLELIGHT("candlelight", "Candlelight", "30% · Flicker", 30, 2100, wizSceneId = 29, isDynamic = true, category = SceneCategory.VIBE),
+    FIREPLACE("fireplace", "Fireplace", "42% · Ember", 42, 2200, wizSceneId = 5, isDynamic = true, category = SceneCategory.VIBE),
+    PARTY("party", "Party", "85% · Dynamic", 85, 4000, wizSceneId = 4, isDynamic = true, category = SceneCategory.VIBE),
+    SUNSET("sunset", "Sunset", "55% · Glow", 55, 2300, wizSceneId = 3, isDynamic = true, category = SceneCategory.VIBE),
+    OCEAN("ocean", "Ocean", "50% · Drift", 50, 5200, wizSceneId = 1, isDynamic = true, category = SceneCategory.VIBE);
 
     companion object {
         val HomeMoods: List<ScenePreset> = listOf(EVENING, COZY, NIGHT, DAY)
-        val ExtendedModes: List<ScenePreset> = listOf(
-            FOCUS, RELAX, COZY, MOVIE,
-            CANDLELIGHT, FIREPLACE, SUNSET, OCEAN,
-        )
+        val DailyModes: List<ScenePreset> = listOf(WAKE_UP, FOCUS, READING, BRIGHT)
+        val RelaxModes: List<ScenePreset> = listOf(RELAX, COZY, WIND_DOWN, DEEP_RED)
+        val VibeModes: List<ScenePreset> = listOf(MOVIE, GAMING, SPA, TOKYO, FIREPLACE, PARTY)
+        val ExtendedModes: List<ScenePreset> = DailyModes + RelaxModes + VibeModes
+
+        fun forCategory(category: SceneCategory): List<ScenePreset> = when (category) {
+            SceneCategory.DAILY -> DailyModes
+            SceneCategory.RELAX -> RelaxModes
+            SceneCategory.VIBE -> VibeModes
+        }
+
         fun byId(id: String?): ScenePreset? = entries.firstOrNull { it.id == id }
     }
 }
@@ -325,13 +356,13 @@ data class RoomState(
 
     fun applyScene(preset: ScenePreset): RoomState {
         val updated = updateTargets {
-            it.copy(isOn = true, brightness = preset.brightness, kelvin = preset.kelvin, rgb = null)
+            it.copy(isOn = true, brightness = preset.brightness, kelvin = preset.kelvin, rgb = preset.rgb)
         }
         return copy(
             power = true,
             brightness = preset.brightness,
             kelvin = preset.kelvin,
-            activeRgb = null,
+            activeRgb = preset.rgb,
             activeScene = preset,
             devices = updated,
         )

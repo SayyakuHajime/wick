@@ -199,8 +199,9 @@ class WickRepository(private val context: Context) {
             LightCommand(
                 power = true,
                 brightness = scene.brightness,
-                kelvin = scene.kelvin,
+                kelvin = if (scene.rgb == null) scene.kelvin else null,
                 sceneId = scene.wizSceneId,
+                rgb = scene.rgb,
                 speed = if (scene.isDynamic) next.dynamicSpeed else null,
             ),
         )

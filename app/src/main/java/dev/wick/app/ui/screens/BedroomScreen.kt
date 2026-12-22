@@ -9,8 +9,15 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import dev.wick.app.R
+import dev.wick.app.domain.SceneCategory
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -130,11 +137,14 @@ fun BedroomScreen(
     var modeTab by remember {
         mutableIntStateOf(
             when {
-                state.displayRgb != null -> 1
-                state.activeScene?.isDynamic == true -> 2
+                state.displayRgb != null && state.activeScene == null -> 1
+                state.activeScene != null && state.activeScene !in ScenePreset.HomeMoods -> 2
                 else -> 0
             },
         )
+    }
+    var selectedCategory by remember {
+        mutableStateOf(state.activeScene?.category ?: SceneCategory.DAILY)
     }
 
     val initialRgb = state.displayRgb ?: Triple(0xFF, 0x6B, 0x4A)
@@ -564,69 +574,162 @@ fun BedroomScreen(
                     }
 
                     else -> {
-                        // Tab 2 — Modes (WiZ Local Static & Dynamic Scenes)
-                        Column(
+                        // Tab 2 — Curated Photographic Preset Gallery (Daily · Relax · Vibe)
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            ScenePreset.ExtendedModes.chunked(2).forEach { pair ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            SceneCategory.entries.forEach { cat ->
+                                val activeCat = selectedCategory == cat
+                                val bg by animateColorAsState(
+                                    if (activeCat) c.amber.container else c.chip,
+                                    tween(200),
+                                    label = "catBg_${cat.name}",
+                                )
+                                val border by animateColorAsState(
+                                    if (activeCat) c.amber.accent else c.chipBorder,
+                                    tween(200),
+                                    label = "catBorder_${cat.name}",
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(34.dp)
+                                        .clip(CircleShape)
+                                        .background(bg)
+                                        .border(1.dp, border, CircleShape)
+                                        .springPressable {
+                                            feel(Feel.TICK)
+                                            selectedCategory = cat
+                                        },
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    pair.forEach { preset ->
-                                        val isActive = state.activeScene == preset
-                                        val tileShape = RoundedCornerShape(18.dp)
-                                        Column(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 66.dp)
-                                                .clip(tileShape)
-                                                .background(if (isActive) c.actionBg else c.chip)
-                                                .border(
-                                                    width = 1.dp,
-                                                    color = if (isActive) Color.Transparent else c.chipBorder,
-                                                    shape = tileShape,
-                                                )
-                                                .springPressable {
-                                                    feel(Feel.TICK)
-                                                    onSelectScene(preset)
-                                                }
-                                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                    Text(
+                                        text = cat.label,
+                                        color = if (activeCat) c.amber.accent else c.inkSoft,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+
+                        AnimatedContent(
+                            targetState = selectedCategory,
+                            transitionSpec = {
+                                (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 18 }) togetherWith
+                                    fadeOut(tween(120))
+                            },
+                            label = "sceneCategoryGrid",
+                        ) { cat ->
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                ScenePreset.forCategory(cat).chunked(2).forEach { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        pair.forEach { preset ->
+                                            val isActive = state.displayPower && state.activeScene == preset
+                                            val tileShape = RoundedCornerShape(20.dp)
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(106.dp)
+                                                    .clip(tileShape)
+                                                    .springPressable(isCard = true) {
+                                                        feel(Feel.TICK)
+                                                        onSelectScene(preset)
+                                                    },
                                             ) {
-                                                Text(
-                                                    text = preset.label,
-                                                    color = if (isActive) c.actionInk else c.ink,
-                                                    fontSize = 14.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
+                                                Image(
+                                                    painter = painterResource(id = presetBackgroundRes(preset)),
+                                                    contentDescription = preset.label,
+                                                    contentScale = ContentScale.Crop,
+                                                    colorFilter = ColorFilter.colorMatrix(
+                                                        ColorMatrix().apply { setToSaturation(1.12f) },
+                                                    ),
+                                                    modifier = Modifier.fillMaxSize(),
                                                 )
-                                                if (preset.isDynamic) {
+                                                // Crystal-clear top half; feathered dark scrim strictly behind bottom text
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(
+                                                            Brush.verticalGradient(
+                                                                colorStops = arrayOf(
+                                                                    0.0f to Color.Transparent,
+                                                                    0.48f to Color.Transparent,
+                                                                    0.74f to Color(0x52080A12),
+                                                                    1.0f to Color(0xCC080A12),
+                                                                ),
+                                                            ),
+                                                        ),
+                                                )
+                                                // Subtle top specular glass rim
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .border(
+                                                            width = if (isActive) 2.dp else 1.dp,
+                                                            brush = if (isActive) {
+                                                                Brush.linearGradient(
+                                                                    listOf(c.powerOnBg, Color(0xFFFDE68A)),
+                                                                )
+                                                            } else {
+                                                                Brush.verticalGradient(
+                                                                    listOf(Color(0x38FFFFFF), Color(0x0AFFFFFF)),
+                                                                )
+                                                            },
+                                                            shape = tileShape,
+                                                        ),
+                                                )
+                                                if (isActive || preset.isDynamic) {
                                                     Box(
                                                         modifier = Modifier
-                                                            .size(6.dp)
+                                                            .align(Alignment.TopEnd)
+                                                            .padding(10.dp)
                                                             .clip(CircleShape)
                                                             .background(
-                                                                if (isActive) c.actionInk.copy(alpha = 0.65f) else c.amber.accent,
-                                                            ),
+                                                                if (isActive) c.powerOnBg else Color(0x880B0E17),
+                                                            )
+                                                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = if (isActive) "ON" else "LIVE",
+                                                            color = if (isActive) Color(0xFF0B0E17) else Color(0xFFFDE68A),
+                                                            fontSize = 9.sp,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                        )
+                                                    }
+                                                }
+                                                Column(
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomStart)
+                                                        .padding(12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                ) {
+                                                    Text(
+                                                        text = preset.label,
+                                                        color = Color.White,
+                                                        fontSize = 14.5.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Text(
+                                                        text = preset.subtitle,
+                                                        color = Color(0xFFD6DFEE),
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
                                                     )
                                                 }
                                             }
-                                            Text(
-                                                text = preset.subtitle,
-                                                color = if (isActive) c.actionInk.copy(alpha = 0.78f) else c.inkSoft,
-                                                fontSize = 11.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
                                         }
                                     }
                                 }
@@ -1095,4 +1198,22 @@ private fun BrightnessSliderRow(
         )
         WickIcon(WickGlyph.SUN, c.amber.accent, size = 18.dp)
     }
+}
+
+private fun presetBackgroundRes(preset: ScenePreset): Int = when (preset) {
+    ScenePreset.WAKE_UP -> R.drawable.bg_preset_wakeup
+    ScenePreset.FOCUS -> R.drawable.bg_preset_focus
+    ScenePreset.READING -> R.drawable.bg_preset_reading
+    ScenePreset.BRIGHT, ScenePreset.DAY -> R.drawable.bg_preset_bright
+    ScenePreset.RELAX, ScenePreset.EVENING -> R.drawable.bg_preset_relax
+    ScenePreset.COZY -> R.drawable.bg_preset_cozy
+    ScenePreset.WIND_DOWN, ScenePreset.NIGHT, ScenePreset.SUNSET -> R.drawable.bg_preset_winddown
+    ScenePreset.DEEP_RED -> R.drawable.bg_preset_deepred
+    ScenePreset.MOVIE -> R.drawable.bg_preset_movie
+    ScenePreset.GAMING -> R.drawable.bg_preset_gaming
+    ScenePreset.SPA, ScenePreset.OCEAN -> R.drawable.bg_preset_spa
+    ScenePreset.TOKYO -> R.drawable.bg_preset_tokyo
+    ScenePreset.CANDLELIGHT -> R.drawable.bg_preset_candlelight
+    ScenePreset.FIREPLACE -> R.drawable.bg_preset_fireplace
+    ScenePreset.PARTY -> R.drawable.bg_preset_party
 }
