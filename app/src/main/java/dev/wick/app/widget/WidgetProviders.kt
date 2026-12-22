@@ -3,14 +3,29 @@ package dev.wick.app.widget
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
+import android.os.Bundle
 import dev.wick.app.WickApp
 import dev.wick.app.domain.WidgetSize
 
-abstract class BaseWickWidgetProvider(private val size: WidgetSize) : AppWidgetProvider() {
+abstract class BaseWickWidgetProvider(private val fallbackSize: WidgetSize) : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        val state = (context.applicationContext as WickApp).repository.state.value
-        val views = WickWidgetRenderer.buildViews(context, size, state)
-        appWidgetIds.forEach { id -> appWidgetManager.updateAppWidget(id, views) }
+        val app = context.applicationContext as? WickApp ?: return
+        val state = app.repository.state.value
+        appWidgetIds.forEach { id ->
+            val options = appWidgetManager.getAppWidgetOptions(id)
+            WickWidgetRenderer.updateWidgetInstance(context, appWidgetManager, id, options, fallbackSize, state)
+        }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        val app = context.applicationContext as? WickApp ?: return
+        val state = app.repository.state.value
+        WickWidgetRenderer.updateWidgetInstance(context, appWidgetManager, appWidgetId, newOptions, fallbackSize, state)
     }
 }
 

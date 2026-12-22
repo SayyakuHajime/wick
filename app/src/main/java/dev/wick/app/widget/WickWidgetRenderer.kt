@@ -6,6 +6,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import android.util.SizeF
 import android.widget.RemoteViews
 import dev.wick.app.MainActivity
 import dev.wick.app.R
@@ -16,11 +19,20 @@ import dev.wick.app.domain.WidgetShortcut
 import dev.wick.app.domain.WidgetSize
 
 /**
- * Direct AppWidgetManager RemoteViews renderer for all 4 widget families (4x1, 2x2, 4x2, 4x4).
- * Uses vector ImageView/ImageButton drawables (no Unicode tofu glyphs), semantic Bento tiles,
- * and glowing Kelvin orbs matching the in-app Liquid Glass UI.
+ * Direct AppWidgetManager RemoteViews renderer supporting ANY resized widget dimension (2x1 through 5x4+).
+ * Uses Android 12+ multi-size RemoteViews maps + onAppWidgetOptionsChanged so resizing any widget
+ * progressively unlocks more controls as width/height grows.
  */
 object WickWidgetRenderer {
+
+    enum class ResponsiveBucket(val actionCount: Int) {
+        MINI_2X1(1),      // Power only (narrow & short: 1x1, 2x1)
+        STRIP_4X1(3),     // Power + Dim / Bright (wide & short: 3x1, 4x1, 5x1)
+        COMPACT_2X2(5),   // Power + 4 quick tiles (narrow & medium: 2x2, narrow 3x2)
+        COMMAND_4X2(6),   // Power + 3 scenes + 2 dimmers (wide & medium: 4x2, 5x2)
+        TALL_2X3(7),      // Power + 4 scenes + 2 dimmers + lamp footer (narrow & tall: 2x3, 2x4)
+        DECK_4X4(7),      // Power + 4 rich Bento cards w/ subtitles + 2 dimmers + lamp footer (wide & tall: 4x3, 4x4, 5x4)
+    }
 
     private data class SlotBinding(
         val containerId: Int,
@@ -28,6 +40,27 @@ object WickWidgetRenderer {
         val labelId: Int,
         val subtitleId: Int? = null,
     )
+
+    /** Pure breakpoint resolver for any launcher width x height in dp. */
+    fun resolveResponsiveBucket(
+        widthDp: Int,
+        heightDp: Int,
+        fallback: WidgetSize = WidgetSize.COMMAND_4X2,
+    ): ResponsiveBucket {
+        if (widthDp <= 0 || heightDp <= 0) {
+            return when (fallback) {
+                WidgetSize.STRIP_4X1 -> ResponsiveBucket.STRIP_4X1
+                WidgetSize.COMPACT_2X2 -> ResponsiveBucket.COMPACT_2X2
+                WidgetSize.COMMAND_4X2 -> ResponsiveBucket.COMMAND_4X2
+                WidgetSize.DECK_4X4 -> ResponsiveBucket.DECK_4X4
+            }
+        }
+        return when {
+            heightDp < 120 -> if (widthDp < 210) ResponsiveBucket.MINI_2X1 else ResponsiveBucket.STRIP_4X1
+            heightDp < 270 -> if (widthDp < 240) ResponsiveBucket.COMPACT_2X2 else ResponsiveBucket.COMMAND_4X2
+            else -> if (widthDp < 240) ResponsiveBucket.TALL_2X3 else ResponsiveBucket.DECK_4X4
+        }
+    }
 
     fun updateAllWidgets(context: Context, state: RoomState) {
         val manager = AppWidgetManager.getInstance(context)
@@ -46,16 +79,61 @@ object WickWidgetRenderer {
     ) {
         val ids = manager.getAppWidgetIds(ComponentName(context, providerClass))
         if (ids.isEmpty()) return
-        val views = buildViews(context, size, state)
-        ids.forEach { id -> manager.updateAppWidget(id, views) }
+        ids.forEach { id ->
+            val options = manager.getAppWidgetOptions(id)
+            updateWidgetInstance(context, manager, id, options, size, state)
+        }
+    }
+
+    fun updateWidgetInstance(
+        context: Context,
+        manager: AppWidgetManager,
+        appWidgetId: Int,
+        options: Bundle?,
+        fallbackSize: WidgetSize,
+        state: RoomState,
+    ) {
+        val views = buildResponsiveViews(context, options, fallbackSize, state)
+        manager.updateAppWidget(appWidgetId, views)
+    }
+
+    fun buildResponsiveViews(
+        context: Context,
+        options: Bundle?,
+        fallbackSize: WidgetSize,
+        state: RoomState,
+    ): RemoteViews {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val sizeMap = linkedMapOf(
+                SizeF(110f, 56f) to buildViewsForBucket(context, ResponsiveBucket.MINI_2X1, state),
+                SizeF(210f, 56f) to buildViewsForBucket(context, ResponsiveBucket.STRIP_4X1, state),
+                SizeF(110f, 120f) to buildViewsForBucket(context, ResponsiveBucket.COMPACT_2X2, state),
+                SizeF(240f, 120f) to buildViewsForBucket(context, ResponsiveBucket.COMMAND_4X2, state),
+                SizeF(110f, 270f) to buildViewsForBucket(context, ResponsiveBucket.TALL_2X3, state),
+                SizeF(240f, 270f) to buildViewsForBucket(context, ResponsiveBucket.DECK_4X4, state),
+            )
+            return RemoteViews(sizeMap)
+        }
+
+        val minW = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
+        val minH = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
+        val bucket = resolveResponsiveBucket(minW, minH, fallbackSize)
+        return buildViewsForBucket(context, bucket, state)
     }
 
     fun buildViews(context: Context, size: WidgetSize, state: RoomState): RemoteViews {
-        val layoutId = when (size) {
-            WidgetSize.STRIP_4X1 -> R.layout.widget_4x1
-            WidgetSize.COMPACT_2X2 -> R.layout.widget_2x2
-            WidgetSize.COMMAND_4X2 -> R.layout.widget_4x2
-            WidgetSize.DECK_4X4 -> R.layout.widget_4x4
+        val bucket = resolveResponsiveBucket(0, 0, size)
+        return buildViewsForBucket(context, bucket, state)
+    }
+
+    fun buildViewsForBucket(context: Context, bucket: ResponsiveBucket, state: RoomState): RemoteViews {
+        val layoutId = when (bucket) {
+            ResponsiveBucket.MINI_2X1 -> R.layout.widget_2x1
+            ResponsiveBucket.STRIP_4X1 -> R.layout.widget_4x1
+            ResponsiveBucket.COMPACT_2X2 -> R.layout.widget_2x2
+            ResponsiveBucket.COMMAND_4X2 -> R.layout.widget_4x2
+            ResponsiveBucket.TALL_2X3 -> R.layout.widget_2x3
+            ResponsiveBucket.DECK_4X4 -> R.layout.widget_4x4
         }
         val rv = RemoteViews(context.packageName, layoutId)
         val isLight = state.settings.skyTheme == SkyTheme.LIGHT
@@ -72,7 +150,7 @@ object WickWidgetRenderer {
 
         val openAppIntent = PendingIntent.getActivity(
             context,
-            900 + size.ordinal,
+            900 + bucket.ordinal,
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -107,6 +185,10 @@ object WickWidgetRenderer {
         }
         rv.setImageViewResource(R.id.wgt_status_dot, dotDrawable)
 
+        val isCompactHeader = bucket == ResponsiveBucket.MINI_2X1 ||
+            bucket == ResponsiveBucket.COMPACT_2X2 ||
+            bucket == ResponsiveBucket.TALL_2X3
+
         val metaText = if (isPowerOn) {
             if (rgb != null) "$brightness% · Color" else "$brightness% · $kelvin K"
         } else {
@@ -116,14 +198,14 @@ object WickWidgetRenderer {
         rv.setTextColor(R.id.wgt_room, Color.parseColor(if (isLight) "#0F172A" else "#F4F7FC"))
         rv.setTextViewText(
             R.id.wgt_meta,
-            if (size == WidgetSize.COMPACT_2X2) {
+            if (isCompactHeader) {
                 if (isPowerOn) "$brightness% · $badgeText" else "Off · $badgeText"
             } else {
                 metaText
             },
         )
         rv.setTextColor(R.id.wgt_meta, Color.parseColor(if (isLight) "#475569" else "#B4C0D4"))
-        if (size != WidgetSize.COMPACT_2X2) {
+        if (!isCompactHeader) {
             rv.setTextViewText(R.id.wgt_badge, badgeText)
             rv.setTextColor(R.id.wgt_badge, badgeColor)
         }
@@ -151,14 +233,23 @@ object WickWidgetRenderer {
         )
         rv.setOnClickPendingIntent(
             R.id.wgt_btn_power,
-            actionPendingIntent(context, 100 + size.ordinal * 20, "power", null),
+            actionPendingIntent(context, 100 + bucket.ordinal * 20, "power", null),
         )
 
-        val plan = state.widgetPlan.copy(size = size)
+        val planSize = when (bucket) {
+            ResponsiveBucket.MINI_2X1, ResponsiveBucket.STRIP_4X1 -> WidgetSize.STRIP_4X1
+            ResponsiveBucket.COMPACT_2X2 -> WidgetSize.COMPACT_2X2
+            ResponsiveBucket.COMMAND_4X2 -> WidgetSize.COMMAND_4X2
+            ResponsiveBucket.TALL_2X3, ResponsiveBucket.DECK_4X4 -> WidgetSize.DECK_4X4
+        }
+        val plan = state.widgetPlan.copy(size = planSize)
         val shortcuts = plan.shown
 
-        when (size) {
-            WidgetSize.STRIP_4X1 -> {
+        when (bucket) {
+            ResponsiveBucket.MINI_2X1 -> {
+                // Header + Power only (cleanest possible 2x1 pill)
+            }
+            ResponsiveBucket.STRIP_4X1 -> {
                 val stripBg = if (isLight) R.drawable.bg_wgt_tile_light_neutral else R.drawable.bg_wgt_tile_neutral
                 val stripTint = Color.parseColor(if (isLight) "#0F172A" else "#F4F7FC")
                 rv.setInt(R.id.wgt_btn_dim, "setBackgroundResource", stripBg)
@@ -168,7 +259,7 @@ object WickWidgetRenderer {
                 rv.setOnClickPendingIntent(R.id.wgt_btn_dim, actionPendingIntent(context, 201, "nudge", "-15"))
                 rv.setOnClickPendingIntent(R.id.wgt_btn_bright, actionPendingIntent(context, 202, "nudge", "15"))
             }
-            WidgetSize.COMPACT_2X2 -> {
+            ResponsiveBucket.COMPACT_2X2 -> {
                 bindSlots(
                     context = context,
                     rv = rv,
@@ -185,8 +276,7 @@ object WickWidgetRenderer {
                     isLight = isLight,
                 )
             }
-            WidgetSize.COMMAND_4X2 -> {
-                // Keep scenes on top row (3) and dimmer controls on bottom row (2)
+            ResponsiveBucket.COMMAND_4X2 -> {
                 val resolved = orderScenesThenNudges(resolveUnique(shortcuts, 5))
                 bindSlots(
                     context = context,
@@ -205,8 +295,28 @@ object WickWidgetRenderer {
                     isLight = isLight,
                 )
             }
-            WidgetSize.DECK_4X4 -> {
-                // 4 unique Bento mood tiles in the 2x2 grid + 2 dimmer tiles in the fixed bottom bar
+            ResponsiveBucket.TALL_2X3 -> {
+                val resolved = orderScenesThenNudges(resolveUnique(shortcuts, 6))
+                bindSlots(
+                    context = context,
+                    rv = rv,
+                    slots = listOf(
+                        SlotBinding(R.id.wgt_slot_0, R.id.wgt_slot_0_icon, R.id.wgt_slot_0_label),
+                        SlotBinding(R.id.wgt_slot_1, R.id.wgt_slot_1_icon, R.id.wgt_slot_1_label),
+                        SlotBinding(R.id.wgt_slot_2, R.id.wgt_slot_2_icon, R.id.wgt_slot_2_label),
+                        SlotBinding(R.id.wgt_slot_3, R.id.wgt_slot_3_icon, R.id.wgt_slot_3_label),
+                        SlotBinding(R.id.wgt_slot_4, R.id.wgt_slot_4_icon, R.id.wgt_slot_4_label),
+                        SlotBinding(R.id.wgt_slot_5, R.id.wgt_slot_5_icon, R.id.wgt_slot_5_label),
+                    ),
+                    shortcuts = resolved,
+                    state = state,
+                    baseReqCode = 500,
+                    compact = true,
+                    isLight = isLight,
+                )
+                bindFooter(rv, state, isPowerOn, isLight)
+            }
+            ResponsiveBucket.DECK_4X4 -> {
                 val resolved = orderScenesThenNudges(resolveUnique(shortcuts, 6))
                 bindSlots(
                     context = context,
@@ -221,28 +331,32 @@ object WickWidgetRenderer {
                     ),
                     shortcuts = resolved,
                     state = state,
-                    baseReqCode = 500,
+                    baseReqCode = 600,
                     compact = false,
                     isLight = isLight,
                 )
-                val placeDevs = state.placeDevices
-                val footerText = when (placeDevs.size) {
-                    0 -> "No lights saved · tap to scan"
-                    1 -> {
-                        val d = placeDevs.first()
-                        "${d.name} · ${d.brand} · ${if (d.isOn) "On" else "Off"}"
-                    }
-                    else -> "${placeDevs.count { it.isOn }} of ${placeDevs.size} lamps on"
-                }
-                rv.setImageViewResource(
-                    R.id.wgt_footer_dot,
-                    if (isPowerOn && placeDevs.isNotEmpty()) R.drawable.bg_wgt_dot_mint else R.drawable.bg_wgt_dot_amber,
-                )
-                rv.setTextViewText(R.id.wgt_lamps_footer, footerText)
-                rv.setTextColor(R.id.wgt_lamps_footer, Color.parseColor(if (isLight) "#475569" else "#B4C0D4"))
+                bindFooter(rv, state, isPowerOn, isLight)
             }
         }
         return rv
+    }
+
+    private fun bindFooter(rv: RemoteViews, state: RoomState, isPowerOn: Boolean, isLight: Boolean) {
+        val placeDevs = state.placeDevices
+        val footerText = when (placeDevs.size) {
+            0 -> "No lights saved · tap to scan"
+            1 -> {
+                val d = placeDevs.first()
+                "${d.name} · ${d.brand} · ${if (d.isOn) "On" else "Off"}"
+            }
+            else -> "${placeDevs.count { it.isOn }} of ${placeDevs.size} lamps on"
+        }
+        rv.setImageViewResource(
+            R.id.wgt_footer_dot,
+            if (isPowerOn && placeDevs.isNotEmpty()) R.drawable.bg_wgt_dot_mint else R.drawable.bg_wgt_dot_amber,
+        )
+        rv.setTextViewText(R.id.wgt_lamps_footer, footerText)
+        rv.setTextColor(R.id.wgt_lamps_footer, Color.parseColor(if (isLight) "#475569" else "#B4C0D4"))
     }
 
     /** Guarantees every slot receives a unique shortcut (never wraps/duplicates Day). */

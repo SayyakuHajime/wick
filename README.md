@@ -3,32 +3,33 @@
 
   # Wick
 
-  A fast, local-Wi-Fi Android app for Philips WiZ and Bardi / Tuya lights, built around calm design instead of cloud lag.
+  A fast, calm Android app for **Philips WiZ** and **Bardi / Tuya** lights.
+  No cloud delay. No cluttered tabs. Just instant room lighting.
 
-  [![Platform](https://img.shields.io/badge/Android-9.0%2B%20(API%2028)-3DDC84?style=flat-square&logo=android&logoColor=white)](https://developer.android.com)
-  [![Kotlin](https://img.shields.io/badge/Kotlin-2.2-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org)
-  [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-UI-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
-  [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square)](LICENSE)
+  [![Download Latest APK](https://img.shields.io/badge/Download-Latest%20APK-F59E0B?style=for-the-badge&logo=android&logoColor=0B0E17)](https://github.com/SayyakuHajime/wick/releases/latest)
+
+  [![Android 9+](https://img.shields.io/badge/Android-9.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/SayyakuHajime/wick/releases/latest)
+  [![Local Wi-Fi](https://img.shields.io/badge/Works%20Over-Local%20Wi--Fi-38BDF8?style=flat-square)](#getting-started)
+  [![License: MIT](https://img.shields.io/badge/Free%20%26%20Open%20Source-MIT-A78BFA?style=flat-square)](LICENSE)
 
   <p>
-    <a href="#why-i-built-wick">Story</a> ·
+    <a href="#why-i-made-wick">Story</a> ·
     <a href="#screenshots">Screenshots</a> ·
-    <a href="#design--feel">Design</a> ·
-    <a href="#whats-inside">Screens</a> ·
-    <a href="#how-it-stays-fast">Local LAN</a> ·
-    <a href="#build--test">Build</a>
+    <a href="#what-you-can-do">Features</a> ·
+    <a href="#getting-started">Get Started</a> ·
+    <a href="#faq">FAQ</a>
   </p>
 </div>
 
 ---
 
-## Why I built Wick
+## Why I made Wick
 
 Turning off a bedroom lamp should feel like flipping a switch, not waiting on a server.
 
-Using the stock Philips WiZ app every day kept getting on my nerves. The delay between tapping a button and the light actually reacting felt way too long, and the interface itself always felt pretty meh: cluttered, dated, and nowhere near something I enjoyed opening at night.
+Using the stock Philips WiZ app every day kept getting on my nerves. The delay between tapping a button and the light actually reacting felt way too long, and the interface always felt pretty meh: busy, dated, and not something I enjoyed opening at night.
 
-I wanted a lighting app that did two things right: respond immediately over local Wi-Fi, and actually match my own design taste. Modern, calm, and tactile, with home-screen widgets I can trust when I'm half asleep. Since my setup also touches Bardi / Tuya lamps, I added direct local Tuya support too so everything lives in one place with no cloud hop and no separate home server to maintain.
+I wanted a lighting app that responds right away over home Wi-Fi, feels calm and modern, and gives me home-screen widgets I can actually rely on when I'm half asleep. Since some setups also use Bardi / Tuya lamps, Wick supports those over local Wi-Fi too — all in one quiet app with no account required.
 
 ---
 
@@ -37,86 +38,92 @@ I wanted a lighting app that did two things right: respond immediately over loca
 <p align="center">
   <img src="docs/media/screenshots/home.png" alt="Wick Home Screen" width="240" />
   <img src="docs/media/screenshots/tune-white.png" alt="Wick White & Direct-Drag Dial" width="240" />
-  <img src="docs/media/screenshots/tune-color.png" alt="Wick Local WiZ RGB Color" width="240" />
+  <img src="docs/media/screenshots/tune-color.png" alt="Wick RGB Color Picker" width="240" />
 </p>
 <p align="center">
-  <img src="docs/media/screenshots/tune-modes.png" alt="Wick WiZ Dynamic Modes" width="240" />
+  <img src="docs/media/screenshots/tune-modes.png" alt="Wick Dynamic Modes" width="240" />
   <img src="docs/media/screenshots/devices.png" alt="Wick Devices Screen" width="240" />
-  <img src="docs/media/screenshots/widgets.png" alt="Wick Adaptive Home-Screen Widgets" width="240" />
+  <img src="docs/media/screenshots/widgets.png" alt="Wick Resizable Home-Screen Widgets" width="240" />
 </p>
 
 ---
 
-## Design & feel
+## What you can do
 
-Wick is heavily inspired by [Artefact](https://github.com/ArtefactApp/Artefact) and built around a Liquid Glass aesthetic that stays quiet at night instead of blasting your eyes:
-
-- **Tactile controls:** A draggable floating 4-tab `GlassTabs` dock (`Home · Routines · Widgets · Devices`), continuous Kelvin and brightness controls, and selectable spring physics (`Calm`, `Bouncy`, `Jelly`).
-- **Color with a job:** Semantic bento mood tiles (`Evening`, `Cozy`, `Night`, `Day`, `Movie`) and routine switches that carry meaning at a glance, paired with Dark/Light Sky modes and a `Solid Glass` high-contrast toggle.
-- **Technical details out of the way:** Everyday screens stay focused on rooms, moods, and schedules. IP addresses, Tuya device IDs, and local keys sit neatly inside **Devices → Local keys & IP** when you need them.
-
----
-
-## What's inside
-
-| Screen | What you can do |
-| :--- | :--- |
-| **Home** | Room hero card with an inline power toggle, glowing Kelvin orb, `- / scrubber / +` dimmer, 1-tap mood tiles, next routine shortcut, and a single **Settings (`⚙`)** entry. |
-| **Bedroom** *(detail)* | Fine-tune a room with a brightness arc dial, a continuous 2000 K–6500 K Kelvin slider with warm/cool presets, and per-lamp toggles. |
-| **Routines** | Sun-to-moon day-arc timeline (`Wake-up`, `Sunset`, `Night`), color-matched switches, and custom `AlarmManager` schedules. |
-| **Widgets** | Live preview and size switcher (`4×1`, `2×2`, `4×2`, `4×4`), shortcut picker (`Day`, `Night`, `Cozy`, `Dimmer`, `Brighter`, `Movie`) with automatic parking and `≥ 48dp` touch targets, plus 1-tap launcher pinning. |
-| **Devices** | Side-by-side lamp cards, 1-tap local Wi-Fi broadcast discovery, optional away-from-home relay toggle, and local IP / Tuya key editing. |
-| **Settings** | Dark/Light Sky theme, spring preset, Solid Glass dock, haptics, a live Android battery-unrestricted check for widget reliability, and manual Wi-Fi sync. |
+- **Instant local Wi-Fi control** — Commands go straight from your phone to your lights over your home Wi-Fi. No cloud wait, no login, and no separate hub to buy.
+- **White, Color & Dynamic Modes** — Drag the glowing brightness dial directly, slide smoothly from warm candle white (2000 K) to crisp daylight (6500 K), pick ambient RGB colors, or trigger built-in WiZ modes like *Candlelight*, *Fireplace*, *Sunset*, *Ocean*, *Focus*, and *Relax* with adjustable speed.
+- **Save your own moods** — Found a brightness and color you love? Tap **+ Save as mood** to keep it 1 tap away on your Home screen.
+- **Widgets that adapt to any size** — Place a Wick widget on your home screen and drag its corners to any size (`2×1` up to `4×4`+). Smaller sizes stay clean and minimal; bigger sizes automatically unlock more mood buttons, dimmer controls, and live lamp status — in both Dark and Light themes.
+- **Quick Settings Tile** — Add the **Wick** tile to Android's Quick Settings panel to toggle your lights from the notification shade or lock screen without even opening the app.
+- **Clean for 1 lamp, ready for many** — If you only have one bedroom bulb, Wick stays uncluttered. The moment you add more lamps, rooms, or even a second place (like *Kos* and *Family Home*), clean switchers appear automatically so you can control everything together or one lamp at a time.
+- **Comfortable night routines** — Set daily, weekday, or weekend schedules, use a `15m / 30m / 60m` **Sleep fade** timer that dims your light gently to off, or enable **Circadian auto-warmth** so lights match the time of day when you turn them on.
 
 ---
 
-## How it stays fast
+## Getting started
 
-### Direct LAN protocols (no cloud round-trip)
-
-1. **Philips WiZ (`WizUdpAdapter`)**
-   - Broadcasts `getPilot` on `255.255.255.255:38899` for local discovery and sends unicast `setPilot` UDP JSON directly to each bulb.
-   - Maps `dimming` (`10..100`), `temp` (`2200..6500 K`), and native `sceneId` presets straight over Wi-Fi.
-2. **Bardi / Tuya (`TuyaLanAdapter`)**
-   - Speaks local TCP `6668` for **Tuya v3.3** (`CONTROL`, AES-128-ECB + CRC32) and **Tuya v3.4** (`CONTROL_NEW`, AES-128-ECB + HMAC-SHA256).
-   - Maps brightness (`1..100%` ↔ DPS `22`: `10..1000`) and color temperature (`2000..6500 K` ↔ DPS `23`: `0..1000`).
-
-### Home-screen widgets that don't stall
-
-Stock smart-home widgets often go silent once Android puts the app to sleep. Wick renders its `4×1`, `2×2`, `4×2`, and `4×4` widgets directly through native `RemoteViews` + `AppWidgetManager` inside `BroadcastReceiver.goAsync()` with `FLAG_RECEIVER_FOREGROUND`. That sidesteps Glance's 45-second composition lock and gives clear `Synced`, `Sending`, and `Offline + Retry` state badges right on the widget.
+1. **Download the app**
+   Grab the latest `wick-v*.apk` from the [GitHub Releases](https://github.com/SayyakuHajime/wick/releases/latest) page and install it on any Android 9+ phone.
+2. **Find your lights**
+   Make sure your phone is on the same Wi-Fi as your bulbs, then open **Devices → Find nearby lights**.
+   - **Philips WiZ bulbs** are discovered automatically in about a second.
+   - **Bardi / Tuya devices** can be added with **`+`** using their local IP, Device ID, and local key.
+3. **Keep widgets instant** *(recommended)*
+   Open **Settings → Keep widgets instant** to exempt Wick from Android battery sleep so home-screen widget taps always fire immediately.
 
 ---
 
-## Project layout
+## FAQ
+
+**Do I need to create an account or sign in?**
+No. Everything stays privately on your phone, and cloud backups are disabled by default so your local keys never leave your device.
+
+**Can I still use my physical wall switch or the WiZ app?**
+Yes. Whenever you open Wick, it automatically checks your lights over local Wi-Fi and updates the screen and widgets to match their real state.
+
+**Does it work if my internet goes down?**
+Yes — as long as your phone and bulbs are on the same local Wi-Fi router, Wick keeps working.
+
+---
+
+<details>
+<summary><strong>For Developers</strong> — Architecture, Local Protocols &amp; Building from Source</summary>
+
+### Architecture
 
 ```text
 app/src/main/java/dev/wick/app/
-├── domain/        # Immutable RoomState, LightDevice, ScenePreset, WidgetPlan, LightAdapter
+├── domain/        # Immutable RoomState, PlaceItem, LightDevice, CustomMood, ScenePreset, WidgetPlan
 ├── protocol/      # ProtocolCodec (WiZ UDP 38899 + Tuya TCP 6668 v3.3/v3.4), WizUdpAdapter, TuyaLanAdapter
-├── data/          # SettingsStore (SharedPreferences JSON), WickRepository (optimistic LAN fan-out)
-├── widget/        # Direct RemoteViews WickWidgetRenderer, goAsync() WickWidgetReceiver, 4 AppWidgetProviders
-├── scheduler/     # AlarmManager RoutineScheduler & Boot/Alarm RoutineReceiver
+├── data/          # SettingsStore (SharedPreferences JSON), WickRepository (coalesced IO + fast-path LAN)
+├── widget/        # Responsive RemoteViews WickWidgetRenderer (2x1..4x4+), goAsync() WickWidgetReceiver
+├── tile/          # Android Quick Settings WickQuickTileService
+├── scheduler/     # AlarmManager RoutineScheduler (with days-of-week repeat) & RoutineReceiver
 └── ui/
     ├── theme/     # Dark/Light WickTheme tokens, WickMotion springs, WickHaptics
-    ├── components/# SkyBackground concentric light-wave motif, custom Canvas WickIcons, GlassTabs, BentoPrimitives
-    └── screens/   # Home, Bedroom, Routines, Widgets, Devices, Settings, WickRoot
+    ├── components/# Breathing SkyBackground, multi-layer GlowingOrb, direct-drag BrightnessArcDial, GlassTabs
+    └── screens/   # Home, Bedroom (Tune), Routines, Widgets, Devices, Settings, WickRoot
 ```
 
----
+### Supported Local Protocols
+- **Philips WiZ (`WizUdpAdapter`)**: Local UDP `38899` (`getPilot` broadcast discovery + `setPilot` dimming, Kelvin, RGB, `sceneId`, and dynamic `speed`), with a reused fast-path socket for smooth 60–120 Hz scrubbing.
+- **Bardi / Tuya (`TuyaLanAdapter`)**: Local TCP `6668` (`tcpNoDelay = true`) for Tuya v3.3 (`AES-128-ECB + CRC32`) and v3.4 (`AES-128-ECB + HMAC-SHA256`), supporting white mode (DPS `20–23`), RGB color (DPS `24`), and smart plugs (DPS `1`).
+- **Security**: Strict RFC1918 / link-local IPv4 validation (`ProtocolCodec.isValidLocalLanIp`), `android:allowBackup="false"`, and timeout-bounded `goAsync()` receivers.
 
-## Build & test
-
-**Requirements:** JDK 21 and Android SDK (API 36).
+### Build & Test
+Requires **JDK 21** and **Android SDK (API 36)**.
 
 ```bash
-# Run JVM unit tests (protocol codecs, widget sizing/parking, room state)
+# Run JVM unit tests
 ./gradlew testDebugUnitTest
 
 # Build debug APK
 ./gradlew assembleDebug
 ```
 
-The debug APK outputs to `app/build/outputs/apk/debug/app-debug.apk`.
+Output: `app/build/outputs/apk/debug/app-debug.apk`
+
+</details>
 
 ---
 
