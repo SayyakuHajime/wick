@@ -192,7 +192,7 @@ fun WidgetsScreen(
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.isRequestPinAppWidgetSupported) {
                         manager.requestPinAppWidget(ComponentName(context, providerClass), null, null)
                     } else {
-                        onPinMessage("Add Wick ${plan.size.label} from your launcher widget picker")
+                        onPinMessage("Add Wicklux ${plan.size.label} from your launcher widget picker")
                     }
                 },
             )

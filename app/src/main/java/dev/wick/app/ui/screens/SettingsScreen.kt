@@ -251,7 +251,7 @@ fun SettingsScreen(
                                 runCatching { context.startActivity(pkgIntent) }
                                     .onFailure {
                                         runCatching { context.startActivity(fallback) }
-                                            .onFailure { onToast("Open Android Battery settings for Wick") }
+                                            .onFailure { onToast("Open Android Battery settings for Wicklux") }
                                     }
                             }
                         }
@@ -283,7 +283,7 @@ fun SettingsScreen(
                             text = if (batteryUnrestricted) {
                                 "Android won't pause local Wi-Fi taps while asleep"
                             } else {
-                                "Tap to exempt Wick from battery sleep so widgets never stall"
+                                "Tap to exempt Wicklux from battery sleep so widgets never stall"
                             },
                             color = c.inkSoft,
                             fontSize = 12.sp,
@@ -336,7 +336,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Text(
-                    text = "Wick ${BuildConfig.VERSION_NAME}",
+                    text = "Wicklux ${BuildConfig.VERSION_NAME}",
                     color = c.inkSoft,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,

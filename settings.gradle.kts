@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Wick"
+rootProject.name = "Wicklux"
 include(":app")
