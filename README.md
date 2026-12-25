@@ -54,10 +54,11 @@ I wanted a lighting app that responds right away over home Wi-Fi, feels calm and
 
 ## What you can do
 
-- **Instant local Wi-Fi control** — Commands go straight from your phone to your lights over your home Wi-Fi. No cloud wait, no login, and no separate hub to buy.
-- **White, Color & Dynamic Modes** — Drag the glowing brightness dial directly, slide smoothly from warm candle white (2000 K) to crisp daylight (6500 K), pick ambient RGB colors, or trigger built-in WiZ modes like *Candlelight*, *Fireplace*, *Sunset*, *Ocean*, *Focus*, and *Relax* with adjustable speed.
-- **Save your own moods** — Found a brightness and color you love? Tap **+ Save as mood** to keep it 1 tap away on your Home screen.
-- **Widgets that adapt to any size** — Place a Wicklux widget on your home screen and drag its corners to any size (`2×1` up to `4×4`+). Smaller sizes stay clean and minimal; bigger sizes automatically unlock more mood buttons, dimmer controls, and live lamp status — in both Dark and Light themes.
+- **Instant local Wi-Fi control (VPN-ready)** — Commands go straight from your phone to your lights over local Wi-Fi in milliseconds. Automatically binds local sockets to your Wi-Fi interface when a VPN is active, with a built-in recovery guide for strict lockdown VPNs. No cloud wait, no login, and no hub required.
+- **AGSL Liquid Glass UI & Smooth Motion** — Hardware-accelerated Android 13+ AGSL `RuntimeShader` backdrop refraction on the floating tab dock (tap or drag smoothly across tabs), compositor-blurred bottom sheets, and smooth segmented preset filters.
+- **White, Color & Dynamic Modes** — Drag the glowing brightness dial directly, slide smoothly from warm candle white (2000 K) to crisp daylight (6500 K), pick ambient RGB colors, or trigger 16 curated photographic presets (*Wake Up*, *Bedtime*, *Cozy*, *Focus*, *Candlelight*, *Fireplace*, *Movie*, *Tokyo*, and more) with adjustable speed.
+- **Save your own photo moods** — Found a brightness and color you love? Tap **Save current** to create a personal photo mood card using either your own gallery photo (via Android's zero-permission Photo Picker, automatically sanitized & EXIF-stripped) or any of the 16 built-in mood covers.
+- **Photo Mood Home Widgets (`2×1` to `4×4+`)** — Place a Wicklux widget on your home screen and resize it to any grid. Matches your launcher's exact corner curvature (`system_app_widget_background_radius`), casts a live ambient glow matching your bulb's color, and scales progressively from `2` photo cards (`2×2`) → `4` (`4×2`) → **`6` (`4×3`)** → **`8` (`4×4+`)**.
 - **Quick Settings Tile** — Add the **Wicklux** tile to Android's Quick Settings panel to toggle your lights from the notification shade or lock screen without even opening the app.
 - **Clean for 1 lamp, ready for many** — If you only have one bedroom bulb, Wicklux stays uncluttered. The moment you add more lamps, rooms, or even a second place (like *Kos* and *Family Home*), clean switchers appear automatically so you can control everything together or one lamp at a time.
 - **Comfortable night routines** — Set daily, weekday, or weekend schedules, use a `15m / 30m / 60m` **Sleep fade** timer that dims your light gently to off, or enable **Circadian auto-warmth** so lights match the time of day when you turn them on.
@@ -98,21 +99,21 @@ Yes — as long as your phone and bulbs are on the same local Wi-Fi router, Wick
 ```text
 app/src/main/java/dev/wick/app/
 ├── domain/        # Immutable RoomState, PlaceItem, LightDevice, CustomMood, ScenePreset, WidgetPlan
-├── protocol/      # ProtocolCodec (WiZ UDP 38899 + Tuya TCP 6668 v3.3/v3.4), WizUdpAdapter, TuyaLanAdapter
-├── data/          # SettingsStore (SharedPreferences JSON), WickRepository (coalesced IO + fast-path LAN)
-├── widget/        # Responsive RemoteViews WickWidgetRenderer (2x1..4x4+), goAsync() WickWidgetReceiver
+├── protocol/      # ProtocolCodec (WiZ UDP 38899 + Tuya TCP 6668 v3.3/v3.4), LocalNetworkBinder, WizUdpAdapter, TuyaLanAdapter
+├── data/          # SettingsStore (SharedPreferences JSON), MoodCoverStore (sanitized EXIF-stripped WebP), WickRepository
+├── widget/        # Responsive RemoteViews WickWidgetRenderer (2x1..4x4+ Photo Mood Cards), goAsync() WickWidgetReceiver
 ├── tile/          # Android Quick Settings WickQuickTileService
 ├── scheduler/     # AlarmManager RoutineScheduler (with days-of-week repeat) & RoutineReceiver
 └── ui/
     ├── theme/     # Dark/Light WickTheme tokens, WickMotion springs, WickHaptics
-    ├── components/# Breathing SkyBackground, multi-layer GlowingOrb, BrightnessArcDial, GlassTabs, WickModalSheet
+    ├── components/# LiquidGlass (AGSL RuntimeShader), SkyBackground, GlowingOrb, BrightnessArcDial, GlassTabs, CustomMoodComponents, WickModalSheet
     └── screens/   # Home, Presets, Bedroom (Tune), Routines, Devices, Settings, WickRoot
 ```
 
 ### Supported Local Protocols
 - **Philips WiZ (`WizUdpAdapter`)**: Local UDP `38899` (`getPilot` broadcast discovery + `setPilot` dimming, Kelvin, RGB, `sceneId`, and dynamic `speed`), with a reused fast-path socket for smooth 60–120 Hz scrubbing.
 - **Bardi / Tuya (`TuyaLanAdapter`)**: Local TCP `6668` (`tcpNoDelay = true`) for Tuya v3.3 (`AES-128-ECB + CRC32`) and v3.4 (`AES-128-ECB + HMAC-SHA256`), supporting white mode (DPS `20–23`), RGB color (DPS `24`), and smart plugs (DPS `1`).
-- **Security**: Strict RFC1918 / link-local IPv4 validation (`ProtocolCodec.isValidLocalLanIp`), `android:allowBackup="false"`, and timeout-bounded `goAsync()` receivers.
+- **Security**: Strict RFC1918 / link-local IPv4 validation (`ProtocolCodec.isValidLocalLanIp`), `android:allowBackup="false"`, `android:usesCleartextTraffic="false"`, zero-permission Android Photo Picker with raster MIME allowlist, pixel-bomb bounds caps, EXIF/GPS stripping, canonical path confinement (`MoodCoverStore`), and timeout-bounded `goAsync()` receivers.
 
 ### Build & Test
 Requires **JDK 21** and **Android SDK (API 36)**.

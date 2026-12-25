@@ -70,12 +70,10 @@ import dev.wick.app.domain.ScenePreset
 import dev.wick.app.ui.components.BrightnessArcDial
 import dev.wick.app.ui.components.ExpressiveBentoTile
 import dev.wick.app.ui.components.GlassCircleButton
+import dev.wick.app.ui.components.SaveCustomMoodSheet
 import dev.wick.app.ui.components.SingleLampHeroCard
-import dev.wick.app.ui.components.WickBottomSheet
 import dev.wick.app.ui.components.WickGlyph
 import dev.wick.app.ui.components.WickIcon
-import dev.wick.app.ui.components.WickSheetButton
-import dev.wick.app.ui.components.WickTextField
 import dev.wick.app.ui.components.springPressable
 import dev.wick.app.ui.theme.Feel
 import dev.wick.app.ui.theme.kelvinOrbColors
@@ -129,7 +127,7 @@ fun BedroomScreen(
     onSpeedChange: (Int) -> Unit = {},
     onStartSleepTimer: (Int) -> Unit = {},
     onCancelSleepTimer: () -> Unit = {},
-    onSaveCustomMood: (String) -> Unit = {},
+    onSaveCustomMood: (String, String?, String?) -> Unit = { _, _, _ -> },
     onApplyCustomMood: (CustomMood) -> Unit = {},
 ) {
     val c = wickColors
@@ -839,52 +837,16 @@ fun BedroomScreen(
     }
 
     if (showSaveMoodDialog) {
-        SaveCustomMoodDialog(
-            onSave = { name ->
-                onSaveCustomMood(name)
+        SaveCustomMoodSheet(
+            brightness = state.displayBrightness,
+            kelvin = state.displayKelvin,
+            rgb = state.displayRgb,
+            onSave = { name, coverPresetId, coverImageFile ->
+                onSaveCustomMood(name, coverPresetId, coverImageFile)
                 showSaveMoodDialog = false
             },
             onDismiss = { showSaveMoodDialog = false },
         )
-    }
-}
-
-@Composable
-private fun SaveCustomMoodDialog(
-    onSave: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var moodName by remember { mutableStateOf("") }
-    val trimmed = moodName.trim()
-
-    WickBottomSheet(
-        title = "Save as mood",
-        subtitle = "Keep this brightness and color in your Presets",
-        onDismiss = onDismiss,
-    ) {
-        WickTextField(
-            value = moodName,
-            onValueChange = { if (it.length <= 24) moodName = it },
-            label = "Mood name",
-            placeholder = "Late Study",
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            WickSheetButton(
-                label = "Cancel",
-                primary = false,
-                onClick = onDismiss,
-                modifier = Modifier.weight(1f),
-            )
-            WickSheetButton(
-                label = "Save mood",
-                enabled = trimmed.isNotEmpty(),
-                onClick = { onSave(trimmed) },
-                modifier = Modifier.weight(1f),
-            )
-        }
     }
 }
 

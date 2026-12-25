@@ -247,7 +247,9 @@ fun WickRoot(repository: WickRepository) {
                         onSpeedChange = { repository.setDynamicSpeed(it) },
                         onStartSleepTimer = { repository.startSleepTimer(it) },
                         onCancelSleepTimer = { repository.cancelSleepTimer() },
-                        onSaveCustomMood = { repository.saveCurrentAsCustomMood(it) },
+                        onSaveCustomMood = { name, presetId, coverFile ->
+                            repository.saveCurrentAsCustomMood(name, presetId, coverFile)
+                        },
                         onApplyCustomMood = { repository.applyCustomMood(it) },
                     )
                     "child_SETTINGS" -> SettingsScreen(
@@ -268,7 +270,9 @@ fun WickRoot(repository: WickRepository) {
                         onTogglePower = { repository.toggleMasterPower() },
                         onSelectScene = { repository.applyScene(it) },
                         onSpeedChange = { repository.setDynamicSpeed(it) },
-                        onSaveCustomMood = { repository.saveCurrentAsCustomMood(it) },
+                        onSaveCustomMood = { name, presetId, coverFile ->
+                            repository.saveCurrentAsCustomMood(name, presetId, coverFile)
+                        },
                         onApplyCustomMood = { repository.applyCustomMood(it) },
                         onRemoveCustomMood = { repository.removeCustomMood(it) },
                     )

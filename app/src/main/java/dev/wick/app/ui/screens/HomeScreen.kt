@@ -52,6 +52,7 @@ import dev.wick.app.domain.RoomState
 import dev.wick.app.domain.ScenePreset
 import dev.wick.app.ui.components.AnimatedNumberText
 import dev.wick.app.ui.components.ExpressiveBentoTile
+import dev.wick.app.ui.components.CustomMoodPhotoCard
 import dev.wick.app.ui.components.GlassCircleButton
 import dev.wick.app.ui.components.GlowingOrb
 import dev.wick.app.ui.components.WickBottomSheet
@@ -498,15 +499,15 @@ fun HomeScreen(
             }
         }
 
-        // Saved Custom Mood Pills (only when user has saved custom moods)
+        // Saved Custom Photo Mood Cards (only when user has saved custom moods)
         if (state.customMoods.isNotEmpty()) {
             item {
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(state.customMoods, key = { "custom_mood_${it.id}" }) { mood ->
-                        CustomMoodPill(
+                        CustomMoodPhotoCard(
                             mood = mood,
                             isActive = displayPower &&
                                 state.activeScene == null &&
@@ -514,6 +515,8 @@ fun HomeScreen(
                                 displayRgb == mood.rgb &&
                                 (mood.rgb != null || displayKelvin == mood.kelvin),
                             onClick = { onApplyCustomMood(mood) },
+                            height = 96.dp,
+                            modifier = Modifier.width(154.dp),
                         )
                     }
                 }
@@ -573,54 +576,6 @@ fun HomeScreen(
                 showPlaceDialog = false
             },
             onDismiss = { showPlaceDialog = false },
-        )
-    }
-}
-
-@Composable
-private fun CustomMoodPill(
-    mood: CustomMood,
-    isActive: Boolean,
-    onClick: () -> Unit,
-) {
-    val c = wickColors
-    val dotColor = mood.rgb?.let { (r, g, b) -> Color(r, g, b) } ?: kelvinOrbColors(mood.kelvin).first
-    Row(
-        modifier = Modifier
-            .heightIn(min = 38.dp)
-            .clip(CircleShape)
-            .background(c.chip)
-            .border(
-                width = 1.dp,
-                color = if (isActive) dotColor.copy(alpha = 0.7f) else c.chipBorder,
-                shape = CircleShape,
-            )
-            .springPressable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(9.dp)
-                .clip(CircleShape)
-                .background(dotColor),
-        )
-        Text(
-            text = mood.name,
-            color = c.ink,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = "${mood.brightness}%",
-            color = c.inkMuted,
-            style = TextStyle(fontFeatureSettings = "tnum"),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
         )
     }
 }

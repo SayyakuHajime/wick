@@ -108,14 +108,21 @@ class WickRepository(private val context: Context) {
         }
     }
 
-    fun saveCurrentAsCustomMood(name: String) {
+    fun saveCurrentAsCustomMood(
+        name: String,
+        coverPresetId: String? = null,
+        coverImageFile: String? = null,
+    ) {
         val clean = name.trim().ifBlank { return }
+        val safeCoverFile = coverImageFile?.takeIf { MoodCoverStore.isValidCoverFileName(it) }
         val s = _state.value
         val mood = CustomMood(
             name = clean,
             brightness = s.displayBrightness,
             kelvin = s.displayKelvin,
             rgb = s.displayRgb,
+            coverPresetId = if (safeCoverFile == null) coverPresetId else null,
+            coverImageFile = safeCoverFile,
         )
         mutate { it.copy(customMoods = it.customMoods + mood) }
         emitBanner("Saved mood · $clean")
@@ -135,7 +142,11 @@ class WickRepository(private val context: Context) {
     }
 
     fun removeCustomMood(moodId: String) {
+        val removed = _state.value.customMoods.firstOrNull { it.id == moodId }
         mutate { it.copy(customMoods = it.customMoods.filterNot { m -> m.id == moodId }) }
+        removed?.coverImageFile?.let { fileName ->
+            MoodCoverStore.deleteCover(appContext, fileName)
+        }
         emitBanner("Removed custom mood")
     }
 

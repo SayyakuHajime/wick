@@ -211,6 +211,10 @@ class SettingsStore(context: Context) {
                 .put("brightness", m.brightness)
                 .put("kelvin", m.kelvin)
             m.rgb?.let { (r, g, b) -> obj.put("r", r).put("g", g).put("b", b) }
+            m.coverPresetId?.let { obj.put("coverPreset", it) }
+            m.coverImageFile?.takeIf { MoodCoverStore.isValidCoverFileName(it) }?.let {
+                obj.put("coverFile", it)
+            }
             arr.put(obj)
         }
         return arr.toString()
@@ -227,12 +231,17 @@ class SettingsStore(context: Context) {
                 } else {
                     null
                 }
+                val coverPreset = o.optString("coverPreset", "").ifBlank { null }
+                val coverFile = o.optString("coverFile", "")
+                    .takeIf { MoodCoverStore.isValidCoverFileName(it) }
                 CustomMood(
                     id = o.getString("id"),
                     name = o.getString("name"),
                     brightness = o.optInt("brightness", 64).coerceIn(1, 100),
                     kelvin = o.optInt("kelvin", 3000).coerceIn(2000, 6500),
                     rgb = rgb,
+                    coverPresetId = coverPreset,
+                    coverImageFile = coverFile,
                 )
             }
         }.getOrDefault(emptyList())

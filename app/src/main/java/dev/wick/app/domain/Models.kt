@@ -37,6 +37,8 @@ data class CustomMood(
     val brightness: Int,
     val kelvin: Int,
     val rgb: Triple<Int, Int, Int>? = null,
+    val coverPresetId: String? = null,
+    val coverImageFile: String? = null,
 ) {
     val subtitle: String
         get() = if (rgb != null) "$brightness% · Color" else "$brightness% · $kelvin K"

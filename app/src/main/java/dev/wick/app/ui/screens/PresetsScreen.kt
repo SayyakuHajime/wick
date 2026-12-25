@@ -2,39 +2,40 @@ package dev.wick.app.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,15 +60,15 @@ import dev.wick.app.domain.CustomMood
 import dev.wick.app.domain.RoomState
 import dev.wick.app.domain.SceneCategory
 import dev.wick.app.domain.ScenePreset
+import dev.wick.app.ui.components.CustomMoodPhotoCard
 import dev.wick.app.ui.components.GlassCircleButton
-import dev.wick.app.ui.components.WickBottomSheet
+import dev.wick.app.ui.components.SaveCustomMoodSheet
 import dev.wick.app.ui.components.WickGlyph
 import dev.wick.app.ui.components.WickIcon
-import dev.wick.app.ui.components.WickSheetButton
-import dev.wick.app.ui.components.WickTextField
 import dev.wick.app.ui.components.springPressable
 import dev.wick.app.ui.theme.Feel
-import dev.wick.app.ui.theme.kelvinOrbColors
+import dev.wick.app.ui.theme.LocalMotionPreset
+import dev.wick.app.ui.theme.WickMotion
 import dev.wick.app.ui.theme.rememberFeel
 import dev.wick.app.ui.theme.wickColors
 import kotlin.math.roundToInt
@@ -78,7 +79,7 @@ fun PresetsScreen(
     onTogglePower: () -> Unit,
     onSelectScene: (ScenePreset) -> Unit,
     onSpeedChange: (Int) -> Unit,
-    onSaveCustomMood: (String) -> Unit,
+    onSaveCustomMood: (String, String?, String?) -> Unit,
     onApplyCustomMood: (CustomMood) -> Unit,
     onRemoveCustomMood: (String) -> Unit,
 ) {
@@ -137,50 +138,72 @@ fun PresetsScreen(
             }
         }
 
-        // Category Filter Pills: All · Daily · Relax · Vibe
+        // Smooth Segmented Category Filter Track: All · Daily · Relax · Vibe
         item {
+            val motion = LocalMotionPreset.current
             val filters: List<Pair<SceneCategory?, String>> = listOf(
                 null to "All",
                 SceneCategory.DAILY to "Daily",
                 SceneCategory.RELAX to "Relax",
                 SceneCategory.VIBE to "Vibe",
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            val selectedIdx = filters.indexOfFirst { it.first == selectedFilter }.coerceAtLeast(0)
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .clip(CircleShape)
+                    .background(c.chip)
+                    .border(1.dp, c.chipBorder, CircleShape)
+                    .padding(3.dp),
             ) {
-                filters.forEach { (cat, label) ->
-                    val active = selectedFilter == cat
-                    val bg by animateColorAsState(
-                        if (active) c.amber.container else c.chip,
-                        tween(180),
-                        label = "presetCatBg_$label",
-                    )
-                    val border by animateColorAsState(
-                        if (active) c.amber.accent else c.chipBorder,
-                        tween(180),
-                        label = "presetCatBorder_$label",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp)
-                            .clip(CircleShape)
-                            .background(bg)
-                            .border(1.dp, border, CircleShape)
-                            .springPressable {
-                                feel(Feel.TICK)
-                                selectedFilter = cat
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label,
-                            color = if (active) c.amber.accent else c.inkSoft,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
+                val segWidth = maxWidth / filters.size
+                val animatedIdx by animateFloatAsState(
+                    targetValue = selectedIdx.toFloat(),
+                    animationSpec = WickMotion.morph(motion),
+                    label = "presetSegIdx",
+                )
+                Box(
+                    modifier = Modifier
+                        .offset(x = segWidth * animatedIdx)
+                        .width(segWidth)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .background(c.amber.container)
+                        .border(1.dp, c.amber.accent, CircleShape),
+                )
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    filters.forEach { (cat, label) ->
+                        val active = selectedFilter == cat
+                        val textColor by animateColorAsState(
+                            targetValue = if (active) c.amber.accent else c.inkSoft,
+                            animationSpec = tween(180, easing = FastOutSlowInEasing),
+                            label = "presetCatInk_$label",
                         )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .springPressable {
+                                    if (selectedFilter != cat) {
+                                        feel(Feel.TICK)
+                                        selectedFilter = cat
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                color = textColor,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -239,13 +262,27 @@ fun PresetsScreen(
             }
         }
 
-        // Photographic Preset Cards
+        // Photographic Preset Cards (direction-aware slide + crossfade + critically-damped size glide)
         item {
+            val filterOrder: (SceneCategory?) -> Int = { cat ->
+                when (cat) {
+                    null -> 0
+                    SceneCategory.DAILY -> 1
+                    SceneCategory.RELAX -> 2
+                    SceneCategory.VIBE -> 3
+                }
+            }
             AnimatedContent(
                 targetState = selectedFilter,
                 transitionSpec = {
-                    (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 20 }) togetherWith
-                        fadeOut(tween(120))
+                    val dir = if (filterOrder(targetState) >= filterOrder(initialState)) 1 else -1
+                    (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                        slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { dir * (it / 16) }) togetherWith
+                        (fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                            slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) { -dir * (it / 22) }) using
+                        SizeTransform(clip = false) { _, _ ->
+                            spring(dampingRatio = 1f, stiffness = 420f)
+                        }
                 },
                 label = "presetGalleryFilter",
             ) { filter ->
@@ -340,60 +377,42 @@ fun PresetsScreen(
 
                 if (state.customMoods.isEmpty()) {
                     Text(
-                        text = "Tune your light and tap Save current to keep a personal preset here.",
+                        text = "Tune your light and tap Save current to keep a personal photo mood card here.",
                         color = c.inkMuted,
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
                     )
                 } else {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(state.customMoods, key = { it.id }) { mood ->
-                            val swatch = mood.rgb?.let { (r, g, b) -> Color(r, g, b) }
-                                ?: kelvinOrbColors(mood.kelvin).first
-                            val active = state.displayPower &&
-                                state.activeScene == null &&
-                                state.displayBrightness == mood.brightness &&
-                                state.displayRgb == mood.rgb &&
-                                (mood.rgb != null || state.displayKelvin == mood.kelvin)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        state.customMoods.chunked(2).forEach { pair ->
                             Row(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (active) c.amber.container else c.chip)
-                                    .border(1.dp, if (active) c.amber.accent else c.chipBorder, CircleShape)
-                                    .springPressable {
-                                        feel(Feel.TICK)
-                                        onApplyCustomMood(mood)
-                                    }
-                                    .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(swatch),
-                                )
-                                Text(
-                                    text = mood.name,
-                                    color = c.ink,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                )
-                                Text(
-                                    text = "×",
-                                    color = c.inkMuted,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .springPressable {
+                                pair.forEach { mood ->
+                                    val active = state.displayPower &&
+                                        state.activeScene == null &&
+                                        state.displayBrightness == mood.brightness &&
+                                        state.displayRgb == mood.rgb &&
+                                        (mood.rgb != null || state.displayKelvin == mood.kelvin)
+                                    CustomMoodPhotoCard(
+                                        mood = mood,
+                                        isActive = active,
+                                        onClick = {
                                             feel(Feel.TICK)
-                                            onRemoveCustomMood(mood.id)
-                                        }
-                                        .padding(horizontal = 4.dp),
-                                )
+                                            onApplyCustomMood(mood)
+                                        },
+                                        onRemove = { onRemoveCustomMood(mood.id) },
+                                        height = 104.dp,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(Modifier.weight(1f))
+                                }
                             }
                         }
                     }
@@ -403,40 +422,16 @@ fun PresetsScreen(
     }
 
     if (showSaveDialog) {
-        var name by remember { mutableStateOf("") }
-        val trimmed = name.trim()
-        WickBottomSheet(
-            title = "Save current lighting",
-            subtitle = "Creates a one-tap mood from your active light state",
+        SaveCustomMoodSheet(
+            brightness = state.displayBrightness,
+            kelvin = state.displayKelvin,
+            rgb = state.displayRgb,
+            onSave = { name, coverPresetId, coverImageFile ->
+                onSaveCustomMood(name, coverPresetId, coverImageFile)
+                showSaveDialog = false
+            },
             onDismiss = { showSaveDialog = false },
-        ) {
-            WickTextField(
-                value = name,
-                onValueChange = { if (it.length <= 24) name = it },
-                label = "Mood name",
-                placeholder = "Late Study",
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                WickSheetButton(
-                    label = "Cancel",
-                    primary = false,
-                    onClick = { showSaveDialog = false },
-                    modifier = Modifier.weight(1f),
-                )
-                WickSheetButton(
-                    label = "Save mood",
-                    enabled = trimmed.isNotEmpty(),
-                    onClick = {
-                        onSaveCustomMood(trimmed)
-                        showSaveDialog = false
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
+        )
     }
 }
 
