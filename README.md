@@ -35,11 +35,7 @@ I wanted a lighting app that responds right away over home Wi-Fi, feels calm and
 
 ## Demo
 
-<div align="center">
-  <a href="docs/media/wicklux-promo.mp4">
-    <img src="docs/media/wicklux-promo-poster.jpg" alt="Watch the Wicklux demo video (0:27, 1080p)" width="820" />
-  </a>
-</div>
+https://github.com/user-attachments/assets/e52f9a49-caa2-4055-bc76-898ee270a9bc
 
 ---
 
