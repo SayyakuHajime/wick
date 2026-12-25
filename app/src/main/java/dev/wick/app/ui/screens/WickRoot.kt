@@ -5,6 +5,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -54,12 +55,16 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.wick.app.data.WickRepository
 import dev.wick.app.ui.components.GlassTabItem
 import dev.wick.app.ui.components.GlassTabs
+import dev.wick.app.ui.components.LocalLiquidBackdrop
 import dev.wick.app.ui.components.SkyBackground
 import dev.wick.app.ui.components.WickBottomSheet
 import dev.wick.app.ui.components.WickGlyph
 import dev.wick.app.ui.components.WickIcon
 import dev.wick.app.ui.components.WickSheetButton
+import dev.wick.app.ui.components.liquidBackdropSource
+import dev.wick.app.ui.components.rememberLiquidBackdropState
 import dev.wick.app.ui.components.springPressable
+import androidx.compose.runtime.CompositionLocalProvider
 import dev.wick.app.ui.theme.kelvinOrbColors
 import dev.wick.app.ui.theme.wickColors
 import kotlinx.coroutines.delay
@@ -119,18 +124,22 @@ fun WickRoot(repository: WickRepository) {
 
     val ambientColor = state.displayRgb?.let { (r, g, b) -> Color(r, g, b) }
         ?: kelvinOrbColors(state.displayKelvin).first
+    val backdropState = rememberLiquidBackdropState()
 
-    SkyBackground(
-        modifier = Modifier.fillMaxSize(),
-        ambientColor = ambientColor,
-        ambientPower = state.displayPower,
-    ) {
-
-        Column(
+    Box(modifier = Modifier.fillMaxSize()) {
+        SkyBackground(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding(),
+                .liquidBackdropSource(backdropState),
+            ambientColor = ambientColor,
+            ambientPower = state.displayPower,
         ) {
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding(),
+            ) {
             // Non-blocking Offline / VPN Recovery Banner (if LAN unreachable)
             AnimatedVisibility(
                 visible = state.isOffline,
@@ -203,12 +212,23 @@ fun WickRoot(repository: WickRepository) {
                     val isChildEnter = targetState.startsWith("child_")
                     val isChildExit = initialState.startsWith("child_")
                     when {
-                        isChildEnter -> (fadeIn(tween(220)) + scaleIn(initialScale = 0.96f, animationSpec = tween(220))) togetherWith
-                            (fadeOut(tween(150)) + scaleOut(targetScale = 0.98f, animationSpec = tween(150)))
-                        isChildExit -> (fadeIn(tween(200)) + scaleIn(initialScale = 0.98f, animationSpec = tween(200))) togetherWith
-                            (fadeOut(tween(160)) + scaleOut(targetScale = 0.96f, animationSpec = tween(160)))
-                        else -> (fadeIn(tween(200)) + slideInHorizontally(tween(200)) { it / 14 }) togetherWith
-                            (fadeOut(tween(140)) + slideOutHorizontally(tween(140)) { -it / 18 })
+                        isChildEnter -> (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                            scaleIn(initialScale = 0.96f, animationSpec = tween(220, easing = FastOutSlowInEasing))) togetherWith
+                            (fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                                scaleOut(targetScale = 0.98f, animationSpec = tween(150, easing = FastOutSlowInEasing)))
+                        isChildExit -> (fadeIn(tween(200, easing = FastOutSlowInEasing)) +
+                            scaleIn(initialScale = 0.98f, animationSpec = tween(200, easing = FastOutSlowInEasing))) togetherWith
+                            (fadeOut(tween(160, easing = FastOutSlowInEasing)) +
+                                scaleOut(targetScale = 0.96f, animationSpec = tween(160, easing = FastOutSlowInEasing)))
+                        else -> {
+                            val fromIdx = initialState.removePrefix("tab_").toIntOrNull() ?: 0
+                            val toIdx = targetState.removePrefix("tab_").toIntOrNull() ?: 0
+                            val dir = if (toIdx >= fromIdx) 1 else -1
+                            (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                                slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { dir * (it / 16) }) togetherWith
+                                (fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                                    slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) { -dir * (it / 22) })
+                        }
                     }
                 },
                 label = "wickScreenStage",
@@ -292,49 +312,52 @@ fun WickRoot(repository: WickRepository) {
                 }
             }
         }
-
-        // Animated Feedback Toast Pill
-        AnimatedVisibility(
-            visible = toastMessage != null,
-            enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
-            exit = fadeOut(tween(180)) + slideOutVertically { it / 2 },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = if (childRoute == ChildRoute.NONE) 92.dp else 24.dp),
-        ) {
-            val msg = toastMessage.orEmpty()
-            Text(
-                text = msg,
-                color = c.actionInk,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(c.actionBg)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-            )
         }
 
-        // Floating Artefact-style Liquid Glass Bottom Dock (top-level tabs only)
-        AnimatedVisibility(
-            visible = childRoute == ChildRoute.NONE,
-            enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
-            exit = fadeOut(tween(150)) + slideOutVertically { it / 2 },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        ) {
-            GlassTabs(
-                items = TopTabs,
-                selectedIndex = selectedTab,
-                onSelect = { index ->
-                    selectedTab = index
-                    childRoute = ChildRoute.NONE
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
+        CompositionLocalProvider(LocalLiquidBackdrop provides backdropState) {
+            // Animated Feedback Toast Pill
+            AnimatedVisibility(
+                visible = toastMessage != null,
+                enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
+                exit = fadeOut(tween(180)) + slideOutVertically { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = if (childRoute == ChildRoute.NONE) 92.dp else 24.dp),
+            ) {
+                val msg = toastMessage.orEmpty()
+                Text(
+                    text = msg,
+                    color = c.actionInk,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(c.actionBg)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                )
+            }
+
+            // Floating Liquid Glass Bottom Dock (top-level tabs only — live AGSL refraction over backdrop)
+            AnimatedVisibility(
+                visible = childRoute == ChildRoute.NONE,
+                enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
+                exit = fadeOut(tween(150)) + slideOutVertically { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                GlassTabs(
+                    items = TopTabs,
+                    selectedIndex = selectedTab,
+                    onSelect = { index ->
+                        selectedTab = index
+                        childRoute = ChildRoute.NONE
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
 
         if (showVpnHelpSheet) {

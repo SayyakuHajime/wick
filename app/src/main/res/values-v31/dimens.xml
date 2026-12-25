@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Match Samsung One UI / Pixel Launcher native widget corner curvature automatically -->
+    <dimen name="wgt_outer_radius">@android:dimen/system_app_widget_background_radius</dimen>
+    <dimen name="wgt_inner_radius">@android:dimen/system_app_widget_inner_radius</dimen>
+</resources>

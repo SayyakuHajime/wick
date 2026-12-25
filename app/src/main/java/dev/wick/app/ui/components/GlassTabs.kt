@@ -1,7 +1,9 @@
 package dev.wick.app.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,7 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,16 +27,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -63,10 +69,26 @@ data class GlassTabItem(
     val glyph: WickGlyph,
 )
 
+/** Soft edge resistance inspired by Apple Fluid Interfaces rubber-banding. */
+private fun rubberbandIndex(raw: Float, maxIndex: Float): Float {
+    val limit = 0.22f
+    return when {
+        raw < 0f -> {
+            val over = -raw
+            -(over * limit) / (limit + over)
+        }
+        raw > maxIndex -> {
+            val over = raw - maxIndex
+            maxIndex + (over * limit) / (limit + over)
+        }
+        else -> raw
+    }
+}
+
 /**
- * Artefact-inspired floating liquid-glass capsule dock (GlassTabs):
- * - 4 equal-width slots with persistent semibold labels (zero mystery-meat icons)
- * - Tap OR drag the jelly-lens blob across tabs with velocity-driven squash & stretch
+ * Floating Liquid Glass capsule dock (GlassTabs):
+ * - Real Android 13+ AGSL backdrop blur, convex bezel refraction, subtle chromatic edge & Fresnel rim
+ * - Tap OR drag the liquid lens pill across tabs with 1:1 tracking, rubber-banding, and velocity handoff
  * - Honors Calm/Bouncy/Jelly spring presets, haptic Tick detents, and SolidGlass accessibility mode
  */
 @Composable
@@ -85,21 +107,33 @@ fun GlassTabs(
 
     val blobPos = remember { Animatable(selectedIndex.toFloat()) }
     var isDragging by remember { mutableStateOf(false) }
-    var dragVelocity by remember { mutableFloatStateOf(0f) }
+    var targetStretch by remember { mutableFloatStateOf(0f) }
+    var dragHighlightedIndex by remember { mutableIntStateOf(selectedIndex) }
+
+    val latestSelectedIndex by rememberUpdatedState(selectedIndex)
+    val latestOnSelect by rememberUpdatedState(onSelect)
+    val latestMotion by rememberUpdatedState(motion)
 
     LaunchedEffect(selectedIndex, motion) {
         if (!isDragging) {
+            dragHighlightedIndex = selectedIndex
             blobPos.animateTo(selectedIndex.toFloat(), WickMotion.morph(motion))
         }
     }
 
     val barScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.025f else 1f,
+        targetValue = if (isDragging) 1.022f else 1f,
         animationSpec = WickMotion.pop(motion),
         label = "barScale",
     )
+    val smoothStretch by animateFloatAsState(
+        targetValue = if (isDragging) targetStretch else 0f,
+        animationSpec = WickMotion.pop(motion),
+        label = "blobStretch",
+    )
 
-    val barColor = if (solidGlass) c.card else c.glassBar
+    val glassTint = if (c.isDark) Color(0x8C0E1320) else Color(0x96F7FAFF)
+    val fallbackBarColor = if (solidGlass) c.card else c.glassBar
     val barBorder = if (solidGlass) c.inkMuted else c.glassBorder
 
     BoxWithConstraints(
@@ -110,21 +144,38 @@ fun GlassTabs(
                 scaleX = barScale
                 scaleY = barScale
             }
-            .shadow(elevation = 16.dp, shape = CircleShape, clip = false)
+            .shadow(elevation = 18.dp, shape = CircleShape, clip = false)
             .clip(CircleShape)
-            .background(barColor)
+            .liquidGlassSurface(
+                cornerRadius = 29.dp,
+                tint = glassTint,
+                isDark = c.isDark,
+                blurRadius = 20.dp,
+                refractionAmount = 14.dp,
+                bezelWidth = 22.dp,
+                chromaticDispersion = 1.6.dp,
+                vibrancy = if (c.isDark) 1.28f else 1.18f,
+                fallbackColor = fallbackBarColor,
+            )
             .border(1.dp, barBorder, CircleShape)
             .padding(4.dp),
     ) {
         val innerWidthPx = with(density) { maxWidth.toPx() }
         val count = items.size.coerceAtLeast(1)
         val tabWidthDp = maxWidth / count
-        val tabWidthPx = innerWidthPx / count
+        val tabWidthPx = (innerWidthPx / count).coerceAtLeast(1f)
+        val latestTabWidthPx by rememberUpdatedState(tabWidthPx)
 
-        // Draggable / sliding jelly-lens pill
-        val stretchFactor = (abs(dragVelocity) / 28f).coerceIn(0f, 0.22f)
-        val blobScaleX = 1f + stretchFactor
-        val blobScaleY = 1f - stretchFactor * 0.45f
+        // Smooth liquid-glass stretch while dragging
+        val blobScaleX = 1f + smoothStretch
+        val blobScaleY = 1f - smoothStretch * 0.36f
+        val blobRimBrush = Brush.verticalGradient(
+            colors = if (c.isDark) {
+                listOf(Color(0x66FFFFFF), Color(0x14FFFFFF))
+            } else {
+                listOf(Color(0x40FFFFFF), Color(0x0A0F172A))
+            },
+        )
 
         Box(
             modifier = Modifier
@@ -136,50 +187,96 @@ fun GlassTabs(
                     scaleY = blobScaleY
                 }
                 .clip(CircleShape)
-                .background(c.glassBlob),
+                .background(
+                    if (isDragging && !solidGlass) c.glassBlob.copy(alpha = 0.92f) else c.glassBlob,
+                )
+                .border(0.8.dp, blobRimBrush, CircleShape),
         )
 
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(count, motion) {
+                .pointerInput(count) {
+                    var dragPos = 0f
+                    val velocityTracker = VelocityTracker()
                     detectHorizontalDragGestures(
-                        onDragStart = {
+                        onDragStart = { offset ->
+                            velocityTracker.resetTracking()
                             isDragging = true
-                            dragVelocity = 0f
+                            targetStretch = 0f
+                            val tw = latestTabWidthPx
+                            val rawPos = offset.x / tw - 0.5f
+                            dragPos = rubberbandIndex(rawPos, (count - 1).toFloat())
+                            val snapped = rawPos.roundToInt().coerceIn(0, count - 1)
+                            if (snapped != dragHighlightedIndex) {
+                                dragHighlightedIndex = snapped
+                                feel(Feel.TICK)
+                            }
+                            if (snapped != latestSelectedIndex) {
+                                latestOnSelect(snapped)
+                            }
+                            scope.launch { blobPos.snapTo(dragPos) }
                         },
-                        onHorizontalDrag = { _, dragAmount ->
-                            dragVelocity = dragAmount
-                            val next = (blobPos.value + dragAmount / tabWidthPx).coerceIn(0f, (count - 1).toFloat())
-                            scope.launch { blobPos.snapTo(next) }
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            val tw = latestTabWidthPx
+                            targetStretch = (abs(dragAmount) / 34f).coerceIn(0f, 0.12f)
+                            val rawPos = change.position.x / tw - 0.5f
+                            dragPos = rubberbandIndex(rawPos, (count - 1).toFloat())
+                            val hovered = rawPos.roundToInt().coerceIn(0, count - 1)
+                            if (hovered != dragHighlightedIndex) {
+                                dragHighlightedIndex = hovered
+                                feel(Feel.TICK)
+                                if (hovered != latestSelectedIndex) {
+                                    latestOnSelect(hovered)
+                                }
+                            }
+                            scope.launch { blobPos.snapTo(dragPos) }
                         },
                         onDragEnd = {
                             isDragging = false
-                            dragVelocity = 0f
-                            val target = blobPos.value.roundToInt().coerceIn(0, count - 1)
-                            if (target != selectedIndex) {
-                                feel(Feel.TICK)
-                                onSelect(target)
+                            targetStretch = 0f
+                            val tw = latestTabWidthPx
+                            val vxSlotsPerSec = (velocityTracker.calculateVelocity().x / tw).coerceIn(-8f, 8f)
+                            val target = dragPos.roundToInt().coerceIn(0, count - 1)
+                            dragHighlightedIndex = target
+                            if (target != latestSelectedIndex) {
+                                latestOnSelect(target)
                             }
-                            scope.launch { blobPos.animateTo(target.toFloat(), WickMotion.morph(motion)) }
+                            scope.launch {
+                                blobPos.animateTo(
+                                    targetValue = target.toFloat(),
+                                    animationSpec = WickMotion.morph(latestMotion),
+                                    initialVelocity = vxSlotsPerSec,
+                                )
+                            }
                         },
                         onDragCancel = {
                             isDragging = false
-                            dragVelocity = 0f
-                            scope.launch { blobPos.animateTo(selectedIndex.toFloat(), WickMotion.morph(motion)) }
+                            targetStretch = 0f
+                            val current = latestSelectedIndex
+                            dragHighlightedIndex = current
+                            scope.launch { blobPos.animateTo(current.toFloat(), WickMotion.morph(latestMotion)) }
                         },
                     )
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val activeVisualIndex = if (isDragging) dragHighlightedIndex else selectedIndex
             items.forEachIndexed { index, item ->
                 val isSelected = index == selectedIndex
+                val isHighlighted = index == activeVisualIndex
                 val activeSwell by animateFloatAsState(
-                    targetValue = if (isSelected && isDragging) WickMotion.blobSwell(motion) else 1f,
+                    targetValue = if (isHighlighted && isDragging) WickMotion.blobSwell(motion) else 1f,
                     animationSpec = WickMotion.pop(motion),
                     label = "tabSwell",
                 )
-                val ink = if (isSelected) c.glassBlobInk else c.glassRestInk
+                val ink by animateColorAsState(
+                    targetValue = if (isHighlighted) c.glassBlobInk else c.glassRestInk,
+                    animationSpec = tween(140),
+                    label = "tabInk_$index",
+                )
 
                 Column(
                     modifier = Modifier

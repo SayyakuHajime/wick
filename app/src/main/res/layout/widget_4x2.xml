@@ -1,301 +1,374 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/wgt_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_widget_card"
-    android:orientation="vertical"
-    android:padding="12dp">
+    android:background="@drawable/bg_widget_card">
+
+    <ImageView
+        android:id="@+id/wgt_ambient_glow"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/bg_wgt_ambient_glow" />
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="12dp">
 
         <LinearLayout
-            android:id="@+id/wgt_header_tap"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <ImageView
-                android:id="@+id/wgt_orb"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:contentDescription="@null"
-                android:src="@drawable/bg_wgt_orb_warm" />
-
             <LinearLayout
+                android:id="@+id/wgt_header_tap"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
                 android:layout_weight="1"
-                android:orientation="vertical">
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/wgt_orb"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/bg_wgt_orb_warm" />
 
                 <LinearLayout
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:layout_marginStart="10dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
 
                     <TextView
                         android:id="@+id/wgt_room"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
+                        android:fontFeatureSettings="tnum"
                         android:includeFontPadding="false"
+                        android:letterSpacing="-0.03"
                         android:maxLines="1"
-                        android:text="Bedroom"
+                        android:text="64%"
                         android:textColor="#F4F7FC"
-                        android:textSize="14.5sp"
+                        android:textSize="22sp"
                         android:textStyle="bold" />
 
                     <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:background="@drawable/bg_wgt_badge_pill"
+                        android:layout_marginTop="2.5dp"
                         android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingStart="6dp"
-                        android:paddingTop="2dp"
-                        android:paddingEnd="7dp"
-                        android:paddingBottom="2dp">
+                        android:orientation="horizontal">
 
                         <ImageView
                             android:id="@+id/wgt_status_dot"
-                            android:layout_width="5dp"
-                            android:layout_height="5dp"
+                            android:layout_width="5.5dp"
+                            android:layout_height="5.5dp"
                             android:contentDescription="@null"
                             android:src="@drawable/bg_wgt_dot_mint" />
 
                         <TextView
-                            android:id="@+id/wgt_badge"
+                            android:id="@+id/wgt_meta"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="4dp"
+                            android:layout_marginStart="5dp"
+                            android:ellipsize="end"
                             android:includeFontPadding="false"
                             android:maxLines="1"
-                            android:text="LAN"
-                            android:textColor="#34D399"
-                            android:textSize="10sp"
-                            android:textStyle="bold" />
+                            android:text="Bedroom · 3000 K"
+                            android:textColor="#94A3B8"
+                            android:textSize="11sp" />
                     </LinearLayout>
                 </LinearLayout>
-
-                <TextView
-                    android:id="@+id/wgt_meta"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:ellipsize="end"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:text="64% · 3000 K"
-                    android:textColor="#B4C0D4"
-                    android:textSize="11.5sp" />
             </LinearLayout>
-        </LinearLayout>
 
-        <ImageButton
-            android:id="@+id/wgt_btn_power"
-            android:layout_width="46dp"
-            android:layout_height="46dp"
-            android:background="@drawable/bg_widget_power_on"
-            android:contentDescription="Toggle power"
-            android:padding="12dp"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_wgt_power" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="10dp"
-        android:layout_weight="1"
-        android:orientation="horizontal">
-
-        <LinearLayout
-            android:id="@+id/wgt_slot_0"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginEnd="6dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_wgt_tile_jade"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:orientation="horizontal"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp">
-
-            <ImageView
-                android:id="@+id/wgt_slot_0_icon"
-                android:layout_width="15dp"
-                android:layout_height="15dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_wgt_sun" />
-
-            <TextView
-                android:id="@+id/wgt_slot_0_label"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="5dp"
-                android:ellipsize="end"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="Day"
-                android:textColor="#F4F7FC"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/wgt_slot_1"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginEnd="6dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_wgt_tile_plum"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:orientation="horizontal"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp">
-
-            <ImageView
-                android:id="@+id/wgt_slot_1_icon"
-                android:layout_width="15dp"
-                android:layout_height="15dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_wgt_moon" />
-
-            <TextView
-                android:id="@+id/wgt_slot_1_label"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="5dp"
-                android:ellipsize="end"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="Night"
-                android:textColor="#F4F7FC"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/wgt_slot_2"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="@drawable/bg_wgt_tile_peach"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:orientation="horizontal"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp">
-
-            <ImageView
-                android:id="@+id/wgt_slot_2_icon"
-                android:layout_width="15dp"
-                android:layout_height="15dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_wgt_lamp" />
-
-            <TextView
-                android:id="@+id/wgt_slot_2_label"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="5dp"
-                android:ellipsize="end"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="Cozy"
-                android:textColor="#F4F7FC"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="46dp"
-        android:layout_marginTop="6dp"
-        android:orientation="horizontal">
-
-        <LinearLayout
-            android:id="@+id/wgt_slot_3"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginEnd="6dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_wgt_tile_neutral"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:orientation="horizontal"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp">
-
-            <ImageView
-                android:id="@+id/wgt_slot_3_icon"
-                android:layout_width="15dp"
-                android:layout_height="15dp"
-                android:contentDescription="@null"
+            <ImageButton
+                android:id="@+id/wgt_btn_dim"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_wgt_circle_btn"
+                android:contentDescription="Decrease brightness"
+                android:padding="9.5dp"
+                android:scaleType="centerInside"
                 android:src="@drawable/ic_wgt_minus" />
 
-            <TextView
-                android:id="@+id/wgt_slot_3_label"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:ellipsize="end"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="Dimmer"
-                android:textColor="#F4F7FC"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+            <ImageButton
+                android:id="@+id/wgt_btn_bright"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_wgt_circle_btn"
+                android:contentDescription="Increase brightness"
+                android:padding="9.5dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_wgt_plus" />
+
+            <ImageButton
+                android:id="@+id/wgt_btn_power"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_widget_power_on"
+                android:contentDescription="Toggle power"
+                android:padding="10dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_wgt_power" />
         </LinearLayout>
 
         <LinearLayout
-            android:id="@+id/wgt_slot_4"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="11dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_wgt_tile_neutral"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:orientation="horizontal"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp">
+            android:orientation="horizontal">
+            <FrameLayout
+                android:id="@+id/wgt_slot_0"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="7dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_wgt_photo_frame"
+                android:clickable="true"
+                android:clipToOutline="true"
+                android:focusable="true">
 
-            <ImageView
-                android:id="@+id/wgt_slot_4_icon"
-                android:layout_width="15dp"
-                android:layout_height="15dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_wgt_plus" />
+                <ImageView
+                    android:id="@+id/wgt_slot_0_photo"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/bg_preset_wakeup" />
 
-            <TextView
-                android:id="@+id/wgt_slot_4_label"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:ellipsize="end"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="Brighter"
-                android:textColor="#F4F7FC"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+                <ImageView
+                    android:id="@+id/wgt_slot_0_scrim"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:scaleType="fitXY"
+                    android:src="@drawable/bg_wgt_photo_scrim" />
+
+                <ImageView
+                    android:id="@+id/wgt_slot_0_pip"
+                    android:layout_width="6.5dp"
+                    android:layout_height="6.5dp"
+                    android:layout_gravity="top|end"
+                    android:layout_marginTop="7dp"
+                    android:layout_marginEnd="7dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/bg_wgt_photo_pip"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom|start"
+                    android:orientation="vertical"
+                    android:paddingStart="9dp"
+                    android:paddingEnd="9dp"
+                    android:paddingBottom="8dp">
+
+                    <TextView
+                        android:id="@+id/wgt_slot_0_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:includeFontPadding="false"
+                        android:letterSpacing="-0.01"
+                        android:maxLines="1"
+                        android:shadowColor="#CC000000"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="3"
+                        android:text="Wake Up"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/wgt_slot_0_sub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:ellipsize="end"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:shadowColor="#B3000000"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="2"
+                        android:text="Sunrise fade"
+                        android:textColor="#C4D0E2"
+                        android:textSize="10sp" />
+                </LinearLayout>
+            </FrameLayout>
+            <FrameLayout
+                android:id="@+id/wgt_slot_1"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="7dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_wgt_photo_frame"
+                android:clickable="true"
+                android:clipToOutline="true"
+                android:focusable="true">
+
+                <ImageView
+                    android:id="@+id/wgt_slot_1_photo"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/bg_preset_cozy" />
+
+                <ImageView
+                    android:id="@+id/wgt_slot_1_scrim"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:scaleType="fitXY"
+                    android:src="@drawable/bg_wgt_photo_scrim" />
+
+                <ImageView
+                    android:id="@+id/wgt_slot_1_pip"
+                    android:layout_width="6.5dp"
+                    android:layout_height="6.5dp"
+                    android:layout_gravity="top|end"
+                    android:layout_marginTop="7dp"
+                    android:layout_marginEnd="7dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/bg_wgt_photo_pip"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom|start"
+                    android:orientation="vertical"
+                    android:paddingStart="9dp"
+                    android:paddingEnd="9dp"
+                    android:paddingBottom="8dp">
+
+                    <TextView
+                        android:id="@+id/wgt_slot_1_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:includeFontPadding="false"
+                        android:letterSpacing="-0.01"
+                        android:maxLines="1"
+                        android:shadowColor="#CC000000"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="3"
+                        android:text="Cozy"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/wgt_slot_1_sub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:ellipsize="end"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:shadowColor="#B3000000"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="2"
+                        android:text="36% · Soft"
+                        android:textColor="#C4D0E2"
+                        android:textSize="10sp" />
+                </LinearLayout>
+            </FrameLayout>
+            <FrameLayout
+                android:id="@+id/wgt_slot_2"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_wgt_photo_frame"
+                android:clickable="true"
+                android:clipToOutline="true"
+                android:focusable="true">
+
+                <ImageView
+                    android:id="@+id/wgt_slot_2_photo"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/bg_preset_bedtime" />
+
+                <ImageView
+                    android:id="@+id/wgt_slot_2_scrim"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:scaleType="fitXY"
+                    android:src="@drawable/bg_wgt_photo_scrim" />
+
+                <ImageView
+                    android:id="@+id/wgt_slot_2_pip"
+                    android:layout_width="6.5dp"
+                    android:layout_height="6.5dp"
+                    android:layout_gravity="top|end"
+                    android:layout_marginTop="7dp"
+                    android:layout_marginEnd="7dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/bg_wgt_photo_pip"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom|start"
+                    android:orientation="vertical"
+                    android:paddingStart="9dp"
+                    android:paddingEnd="9dp"
+                    android:paddingBottom="8dp">
+
+                    <TextView
+                        android:id="@+id/wgt_slot_2_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:includeFontPadding="false"
+                        android:letterSpacing="-0.01"
+                        android:maxLines="1"
+                        android:shadowColor="#CC000000"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="3"
+                        android:text="Bedtime"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/wgt_slot_2_sub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:ellipsize="end"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:shadowColor="#B3000000"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="2"
+                        android:text="Sleep fade"
+                        android:textColor="#C4D0E2"
+                        android:textSize="10sp" />
+                </LinearLayout>
+            </FrameLayout>
         </LinearLayout>
     </LinearLayout>
-</LinearLayout>
+</FrameLayout>

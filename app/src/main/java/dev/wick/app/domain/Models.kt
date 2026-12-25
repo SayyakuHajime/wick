@@ -117,10 +117,26 @@ enum class WidgetShortcut(
     COZY("cozy", "Cozy", "Cozy", scene = ScenePreset.COZY),
     DIMMER("dimmer", "Dimmer", "Dim", brightnessDelta = -15),
     BRIGHTER("brighter", "Brighter", "Bright", brightnessDelta = 15),
-    MOVIE("movie", "Movie", "Movie", scene = ScenePreset.MOVIE);
+    MOVIE("movie", "Movie", "Movie", scene = ScenePreset.MOVIE),
+    WAKE_UP("wakeup", "Wake Up", "Wake", scene = ScenePreset.WAKE_UP),
+    BEDTIME("bedtime", "Bedtime", "Sleep", scene = ScenePreset.BEDTIME),
+    BRIGHT("bright", "Bright", "Bright", scene = ScenePreset.BRIGHT),
+    FOCUS("focus", "Focus", "Focus", scene = ScenePreset.FOCUS),
+    EVENING("evening", "Evening", "Even.", scene = ScenePreset.EVENING);
 
     companion object {
         val DefaultPicks: List<WidgetShortcut> = listOf(DAY, NIGHT, COZY, DIMMER, BRIGHTER)
+        val CuratedSceneOrder: List<WidgetShortcut> = listOf(
+            WAKE_UP,
+            COZY,
+            BEDTIME,
+            BRIGHT,
+            FOCUS,
+            EVENING,
+            MOVIE,
+            NIGHT,
+            DAY,
+        )
         fun byId(id: String): WidgetShortcut? = entries.firstOrNull { it.id == id }
     }
 }

@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.util.SizeF
+import android.view.View
 import android.widget.RemoteViews
 import dev.wick.app.MainActivity
 import dev.wick.app.R
@@ -20,23 +21,28 @@ import dev.wick.app.domain.WidgetSize
 
 /**
  * Direct AppWidgetManager RemoteViews renderer supporting ANY resized widget dimension (2x1 through 5x4+).
- * Uses Android 12+ multi-size RemoteViews maps + onAppWidgetOptionsChanged so resizing any widget
- * progressively unlocks more controls as width/height grows.
+ * Uses Android 12+ multi-size RemoteViews maps tuned for Samsung One UI & Pixel grids,
+ * launcher-matched corner radii, live radial ambient orb glow, and curated In-App Photo Mood Cards
+ * scaling progressively from 2 shortcuts (2x2) up to 6 (4x3) and 8 (4x4+).
  */
 object WickWidgetRenderer {
 
     enum class ResponsiveBucket(val actionCount: Int) {
-        MINI_2X1(1),      // Power only (narrow & short: 1x1, 2x1)
-        STRIP_4X1(3),     // Power + Dim / Bright (wide & short: 3x1, 4x1, 5x1)
-        COMPACT_2X2(5),   // Power + 4 quick tiles (narrow & medium: 2x2, narrow 3x2)
-        COMMAND_4X2(6),   // Power + 3 scenes + 2 dimmers (wide & medium: 4x2, 5x2)
-        TALL_2X3(7),      // Power + 4 scenes + 2 dimmers + lamp footer (narrow & tall: 2x3, 2x4)
-        DECK_4X4(7),      // Power + 4 rich Bento cards w/ subtitles + 2 dimmers + lamp footer (wide & tall: 4x3, 4x4, 5x4)
+        MINI_2X1(1),          // Power only (1x1, 2x1)
+        STRIP_4X1(3),         // Power + circular -/+ (3x1, 4x1, 5x1)
+        COMPACT_2X2(5),       // Power + 2 photo cards + compact -/+ (2x2)
+        COMMAND_4X2(6),       // Power + header -/+ + 3 square photo cards (shallow 4x2)
+        COMMAND_4X2_TALL(7),  // Power + header -/+ + 4 photo cards 2x2 (One UI 4x2 / 3x2)
+        TALL_2X3(7),          // Power + 4 photo cards 2x2 + compact -/+ (2x3, 2x4)
+        DECK_4X3(9),          // Power + header -/+ + 6 photo cards 2x3 (One UI 4x3)
+        DECK_4X4(11),         // Power + header -/+ + 8 photo cards 2x4 (4x4, 5x4+)
     }
 
-    private data class SlotBinding(
+    private data class PhotoSlot(
         val containerId: Int,
-        val iconId: Int,
+        val photoId: Int,
+        val scrimId: Int,
+        val pipId: Int,
         val labelId: Int,
         val subtitleId: Int? = null,
     )
@@ -57,8 +63,8 @@ object WickWidgetRenderer {
         }
         return when {
             heightDp < 120 -> if (widthDp < 210) ResponsiveBucket.MINI_2X1 else ResponsiveBucket.STRIP_4X1
-            heightDp < 270 -> if (widthDp < 240) ResponsiveBucket.COMPACT_2X2 else ResponsiveBucket.COMMAND_4X2
-            else -> if (widthDp < 240) ResponsiveBucket.TALL_2X3 else ResponsiveBucket.DECK_4X4
+            heightDp < 270 -> if (widthDp < 220) ResponsiveBucket.COMPACT_2X2 else ResponsiveBucket.COMMAND_4X2
+            else -> if (widthDp < 220) ResponsiveBucket.TALL_2X3 else ResponsiveBucket.DECK_4X4
         }
     }
 
@@ -108,9 +114,11 @@ object WickWidgetRenderer {
                 SizeF(110f, 56f) to buildViewsForBucket(context, ResponsiveBucket.MINI_2X1, state),
                 SizeF(210f, 56f) to buildViewsForBucket(context, ResponsiveBucket.STRIP_4X1, state),
                 SizeF(110f, 120f) to buildViewsForBucket(context, ResponsiveBucket.COMPACT_2X2, state),
-                SizeF(240f, 120f) to buildViewsForBucket(context, ResponsiveBucket.COMMAND_4X2, state),
+                SizeF(220f, 120f) to buildViewsForBucket(context, ResponsiveBucket.COMMAND_4X2, state),
+                SizeF(220f, 190f) to buildViewsForBucket(context, ResponsiveBucket.COMMAND_4X2_TALL, state),
                 SizeF(110f, 270f) to buildViewsForBucket(context, ResponsiveBucket.TALL_2X3, state),
-                SizeF(240f, 270f) to buildViewsForBucket(context, ResponsiveBucket.DECK_4X4, state),
+                SizeF(220f, 280f) to buildViewsForBucket(context, ResponsiveBucket.DECK_4X3, state),
+                SizeF(220f, 410f) to buildViewsForBucket(context, ResponsiveBucket.DECK_4X4, state),
             )
             return RemoteViews(sizeMap)
         }
@@ -132,7 +140,9 @@ object WickWidgetRenderer {
             ResponsiveBucket.STRIP_4X1 -> R.layout.widget_4x1
             ResponsiveBucket.COMPACT_2X2 -> R.layout.widget_2x2
             ResponsiveBucket.COMMAND_4X2 -> R.layout.widget_4x2
+            ResponsiveBucket.COMMAND_4X2_TALL -> R.layout.widget_4x2_tall
             ResponsiveBucket.TALL_2X3 -> R.layout.widget_2x3
+            ResponsiveBucket.DECK_4X3 -> R.layout.widget_4x3
             ResponsiveBucket.DECK_4X4 -> R.layout.widget_4x4
         }
         val rv = RemoteViews(context.packageName, layoutId)
@@ -147,6 +157,15 @@ object WickWidgetRenderer {
             "setBackgroundResource",
             if (isLight) R.drawable.bg_widget_card_light else R.drawable.bg_widget_card,
         )
+
+        // Subtle live radial ambient light wash behind the header orb (calm obsidian when Off)
+        if (isPowerOn) {
+            rv.setViewVisibility(R.id.wgt_ambient_glow, View.VISIBLE)
+            rv.setInt(R.id.wgt_ambient_glow, "setColorFilter", liveAmbientColor(kelvin, rgb))
+            rv.setInt(R.id.wgt_ambient_glow, "setImageAlpha", if (isLight) 105 else 195)
+        } else {
+            rv.setViewVisibility(R.id.wgt_ambient_glow, View.GONE)
+        }
 
         val openAppIntent = PendingIntent.getActivity(
             context,
@@ -165,52 +184,40 @@ object WickWidgetRenderer {
             rv.setInt(R.id.wgt_orb, "setColorFilter", 0)
         }
 
-        // Status indicator (dot + clean text, no raw Unicode glyphs)
-        val (badgeText, badgeColor, dotDrawable) = when (state.widgetLinkState) {
-            WidgetLinkState.SYNCED -> Triple(
-                "LAN",
-                Color.parseColor(if (isLight) "#047857" else "#34D399"),
-                R.drawable.bg_wgt_dot_mint,
-            )
-            WidgetLinkState.SENDING -> Triple(
-                "Syncing",
-                Color.parseColor(if (isLight) "#B45309" else "#FDE68A"),
-                R.drawable.bg_wgt_dot_amber,
-            )
-            WidgetLinkState.OFFLINE -> Triple(
-                "Offline",
-                Color.parseColor(if (isLight) "#B91C1C" else "#FCA5A5"),
-                R.drawable.bg_wgt_dot_tomato,
-            )
+        val dotDrawable = when (state.widgetLinkState) {
+            WidgetLinkState.SYNCED -> R.drawable.bg_wgt_dot_mint
+            WidgetLinkState.SENDING -> R.drawable.bg_wgt_dot_amber
+            WidgetLinkState.OFFLINE -> R.drawable.bg_wgt_dot_tomato
         }
         rv.setImageViewResource(R.id.wgt_status_dot, dotDrawable)
 
-        val isCompactHeader = bucket == ResponsiveBucket.MINI_2X1 ||
+        val isNarrow = bucket == ResponsiveBucket.MINI_2X1 ||
             bucket == ResponsiveBucket.COMPACT_2X2 ||
             bucket == ResponsiveBucket.TALL_2X3
 
-        val metaText = if (isPowerOn) {
-            if (rgb != null) "$brightness% · Color" else "$brightness% · $kelvin K"
-        } else {
-            "Off · tap any tile"
-        }
-        rv.setTextViewText(R.id.wgt_room, state.roomName)
-        rv.setTextColor(R.id.wgt_room, Color.parseColor(if (isLight) "#0F172A" else "#F4F7FC"))
-        rv.setTextViewText(
-            R.id.wgt_meta,
-            if (isCompactHeader) {
-                if (isPowerOn) "$brightness% · $badgeText" else "Off · $badgeText"
-            } else {
-                metaText
-            },
+        rv.setTextViewText(R.id.wgt_room, if (isPowerOn) "$brightness%" else "Off")
+        rv.setTextColor(
+            R.id.wgt_room,
+            Color.parseColor(
+                when {
+                    isPowerOn && isLight -> "#0F172A"
+                    isPowerOn -> "#F4F7FC"
+                    isLight -> "#64748B"
+                    else -> "#94A3B8"
+                },
+            ),
         )
-        rv.setTextColor(R.id.wgt_meta, Color.parseColor(if (isLight) "#475569" else "#B4C0D4"))
-        if (!isCompactHeader) {
-            rv.setTextViewText(R.id.wgt_badge, badgeText)
-            rv.setTextColor(R.id.wgt_badge, badgeColor)
+        val subtitle = when {
+            state.widgetLinkState == WidgetLinkState.OFFLINE -> "${state.roomName} · Offline"
+            isNarrow -> state.roomName
+            isPowerOn && rgb != null -> "${state.roomName} · Color"
+            isPowerOn -> "${state.roomName} · $kelvin K"
+            else -> "${state.roomName} · Tap to wake"
         }
+        rv.setTextViewText(R.id.wgt_meta, subtitle)
+        rv.setTextColor(R.id.wgt_meta, Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
 
-        // Vector Power ImageButton
+        // Hero Power Toggle Button
         rv.setInt(
             R.id.wgt_btn_power,
             "setBackgroundResource",
@@ -236,213 +243,211 @@ object WickWidgetRenderer {
             actionPendingIntent(context, 100 + bucket.ordinal * 20, "power", null),
         )
 
-        val planSize = when (bucket) {
-            ResponsiveBucket.MINI_2X1, ResponsiveBucket.STRIP_4X1 -> WidgetSize.STRIP_4X1
-            ResponsiveBucket.COMPACT_2X2 -> WidgetSize.COMPACT_2X2
-            ResponsiveBucket.COMMAND_4X2 -> WidgetSize.COMMAND_4X2
-            ResponsiveBucket.TALL_2X3, ResponsiveBucket.DECK_4X4 -> WidgetSize.DECK_4X4
-        }
-        val plan = state.widgetPlan.copy(size = planSize)
-        val shortcuts = plan.shown
-
         when (bucket) {
             ResponsiveBucket.MINI_2X1 -> {
-                // Header + Power only (cleanest possible 2x1 pill)
+                // Header + Power only
             }
             ResponsiveBucket.STRIP_4X1 -> {
-                val stripBg = if (isLight) R.drawable.bg_wgt_tile_light_neutral else R.drawable.bg_wgt_tile_neutral
-                val stripTint = Color.parseColor(if (isLight) "#0F172A" else "#F4F7FC")
-                rv.setInt(R.id.wgt_btn_dim, "setBackgroundResource", stripBg)
-                rv.setInt(R.id.wgt_btn_bright, "setBackgroundResource", stripBg)
-                rv.setInt(R.id.wgt_btn_dim, "setColorFilter", stripTint)
-                rv.setInt(R.id.wgt_btn_bright, "setColorFilter", stripTint)
-                rv.setOnClickPendingIntent(R.id.wgt_btn_dim, actionPendingIntent(context, 201, "nudge", "-15"))
-                rv.setOnClickPendingIntent(R.id.wgt_btn_bright, actionPendingIntent(context, 202, "nudge", "15"))
+                bindDimmerPair(context, rv, isLight, circular = true, reqBase = 200)
             }
             ResponsiveBucket.COMPACT_2X2 -> {
-                bindSlots(
+                bindDimmerPair(context, rv, isLight, circular = false, reqBase = 310)
+                val scenes = resolveCuratedScenes(state, 2)
+                bindPhotoSlots(
                     context = context,
                     rv = rv,
-                    slots = listOf(
-                        SlotBinding(R.id.wgt_slot_0, R.id.wgt_slot_0_icon, R.id.wgt_slot_0_label),
-                        SlotBinding(R.id.wgt_slot_1, R.id.wgt_slot_1_icon, R.id.wgt_slot_1_label),
-                        SlotBinding(R.id.wgt_slot_2, R.id.wgt_slot_2_icon, R.id.wgt_slot_2_label),
-                        SlotBinding(R.id.wgt_slot_3, R.id.wgt_slot_3_icon, R.id.wgt_slot_3_label),
-                    ),
-                    shortcuts = resolveUnique(shortcuts, 4),
+                    slots = buildSlotBindings(2, hasSubtitle = false),
+                    shortcuts = scenes,
                     state = state,
                     baseReqCode = 300,
                     compact = true,
-                    isLight = isLight,
                 )
             }
             ResponsiveBucket.COMMAND_4X2 -> {
-                val resolved = orderScenesThenNudges(resolveUnique(shortcuts, 5))
-                bindSlots(
+                bindDimmerPair(context, rv, isLight, circular = true, reqBase = 410)
+                val scenes = resolveCuratedScenes(state, 3)
+                bindPhotoSlots(
                     context = context,
                     rv = rv,
-                    slots = listOf(
-                        SlotBinding(R.id.wgt_slot_0, R.id.wgt_slot_0_icon, R.id.wgt_slot_0_label),
-                        SlotBinding(R.id.wgt_slot_1, R.id.wgt_slot_1_icon, R.id.wgt_slot_1_label),
-                        SlotBinding(R.id.wgt_slot_2, R.id.wgt_slot_2_icon, R.id.wgt_slot_2_label),
-                        SlotBinding(R.id.wgt_slot_3, R.id.wgt_slot_3_icon, R.id.wgt_slot_3_label),
-                        SlotBinding(R.id.wgt_slot_4, R.id.wgt_slot_4_icon, R.id.wgt_slot_4_label),
-                    ),
-                    shortcuts = resolved,
+                    slots = buildSlotBindings(3, hasSubtitle = true),
+                    shortcuts = scenes,
                     state = state,
                     baseReqCode = 400,
                     compact = false,
-                    isLight = isLight,
+                )
+            }
+            ResponsiveBucket.COMMAND_4X2_TALL -> {
+                bindDimmerPair(context, rv, isLight, circular = true, reqBase = 460)
+                val scenes = resolveCuratedScenes(state, 4)
+                bindPhotoSlots(
+                    context = context,
+                    rv = rv,
+                    slots = buildSlotBindings(4, hasSubtitle = true),
+                    shortcuts = scenes,
+                    state = state,
+                    baseReqCode = 450,
+                    compact = false,
                 )
             }
             ResponsiveBucket.TALL_2X3 -> {
-                val resolved = orderScenesThenNudges(resolveUnique(shortcuts, 6))
-                bindSlots(
+                bindDimmerPair(context, rv, isLight, circular = false, reqBase = 510)
+                val scenes = resolveCuratedScenes(state, 4)
+                bindPhotoSlots(
                     context = context,
                     rv = rv,
-                    slots = listOf(
-                        SlotBinding(R.id.wgt_slot_0, R.id.wgt_slot_0_icon, R.id.wgt_slot_0_label),
-                        SlotBinding(R.id.wgt_slot_1, R.id.wgt_slot_1_icon, R.id.wgt_slot_1_label),
-                        SlotBinding(R.id.wgt_slot_2, R.id.wgt_slot_2_icon, R.id.wgt_slot_2_label),
-                        SlotBinding(R.id.wgt_slot_3, R.id.wgt_slot_3_icon, R.id.wgt_slot_3_label),
-                        SlotBinding(R.id.wgt_slot_4, R.id.wgt_slot_4_icon, R.id.wgt_slot_4_label),
-                        SlotBinding(R.id.wgt_slot_5, R.id.wgt_slot_5_icon, R.id.wgt_slot_5_label),
-                    ),
-                    shortcuts = resolved,
+                    slots = buildSlotBindings(4, hasSubtitle = false),
+                    shortcuts = scenes,
                     state = state,
                     baseReqCode = 500,
                     compact = true,
-                    isLight = isLight,
                 )
-                bindFooter(rv, state, isPowerOn, isLight)
             }
-            ResponsiveBucket.DECK_4X4 -> {
-                val resolved = orderScenesThenNudges(resolveUnique(shortcuts, 6))
-                bindSlots(
+            ResponsiveBucket.DECK_4X3 -> {
+                bindDimmerPair(context, rv, isLight, circular = true, reqBase = 560)
+                val scenes = resolveCuratedScenes(state, 6)
+                bindPhotoSlots(
                     context = context,
                     rv = rv,
-                    slots = listOf(
-                        SlotBinding(R.id.wgt_slot_0, R.id.wgt_slot_0_icon, R.id.wgt_slot_0_label, R.id.wgt_slot_0_sub),
-                        SlotBinding(R.id.wgt_slot_1, R.id.wgt_slot_1_icon, R.id.wgt_slot_1_label, R.id.wgt_slot_1_sub),
-                        SlotBinding(R.id.wgt_slot_2, R.id.wgt_slot_2_icon, R.id.wgt_slot_2_label, R.id.wgt_slot_2_sub),
-                        SlotBinding(R.id.wgt_slot_3, R.id.wgt_slot_3_icon, R.id.wgt_slot_3_label, R.id.wgt_slot_3_sub),
-                        SlotBinding(R.id.wgt_slot_4, R.id.wgt_slot_4_icon, R.id.wgt_slot_4_label),
-                        SlotBinding(R.id.wgt_slot_5, R.id.wgt_slot_5_icon, R.id.wgt_slot_5_label),
-                    ),
-                    shortcuts = resolved,
+                    slots = buildSlotBindings(6, hasSubtitle = true),
+                    shortcuts = scenes,
+                    state = state,
+                    baseReqCode = 550,
+                    compact = false,
+                )
+            }
+            ResponsiveBucket.DECK_4X4 -> {
+                bindDimmerPair(context, rv, isLight, circular = true, reqBase = 620)
+                val scenes = resolveCuratedScenes(state, 8)
+                bindPhotoSlots(
+                    context = context,
+                    rv = rv,
+                    slots = buildSlotBindings(8, hasSubtitle = true),
+                    shortcuts = scenes,
                     state = state,
                     baseReqCode = 600,
                     compact = false,
-                    isLight = isLight,
                 )
-                bindFooter(rv, state, isPowerOn, isLight)
             }
         }
         return rv
     }
 
-    private fun bindFooter(rv: RemoteViews, state: RoomState, isPowerOn: Boolean, isLight: Boolean) {
-        val placeDevs = state.placeDevices
-        val footerText = when (placeDevs.size) {
-            0 -> "No lights saved · tap to scan"
-            1 -> {
-                val d = placeDevs.first()
-                "${d.name} · ${d.brand} · ${if (d.isOn) "On" else "Off"}"
-            }
-            else -> "${placeDevs.count { it.isOn }} of ${placeDevs.size} lamps on"
-        }
-        rv.setImageViewResource(
-            R.id.wgt_footer_dot,
-            if (isPowerOn && placeDevs.isNotEmpty()) R.drawable.bg_wgt_dot_mint else R.drawable.bg_wgt_dot_amber,
+    private fun buildSlotBindings(count: Int, hasSubtitle: Boolean): List<PhotoSlot> {
+        val all = listOf(
+            PhotoSlot(R.id.wgt_slot_0, R.id.wgt_slot_0_photo, R.id.wgt_slot_0_scrim, R.id.wgt_slot_0_pip, R.id.wgt_slot_0_label, if (hasSubtitle) R.id.wgt_slot_0_sub else null),
+            PhotoSlot(R.id.wgt_slot_1, R.id.wgt_slot_1_photo, R.id.wgt_slot_1_scrim, R.id.wgt_slot_1_pip, R.id.wgt_slot_1_label, if (hasSubtitle) R.id.wgt_slot_1_sub else null),
+            PhotoSlot(R.id.wgt_slot_2, R.id.wgt_slot_2_photo, R.id.wgt_slot_2_scrim, R.id.wgt_slot_2_pip, R.id.wgt_slot_2_label, if (hasSubtitle) R.id.wgt_slot_2_sub else null),
+            PhotoSlot(R.id.wgt_slot_3, R.id.wgt_slot_3_photo, R.id.wgt_slot_3_scrim, R.id.wgt_slot_3_pip, R.id.wgt_slot_3_label, if (hasSubtitle) R.id.wgt_slot_3_sub else null),
+            PhotoSlot(R.id.wgt_slot_4, R.id.wgt_slot_4_photo, R.id.wgt_slot_4_scrim, R.id.wgt_slot_4_pip, R.id.wgt_slot_4_label, if (hasSubtitle) R.id.wgt_slot_4_sub else null),
+            PhotoSlot(R.id.wgt_slot_5, R.id.wgt_slot_5_photo, R.id.wgt_slot_5_scrim, R.id.wgt_slot_5_pip, R.id.wgt_slot_5_label, if (hasSubtitle) R.id.wgt_slot_5_sub else null),
+            PhotoSlot(R.id.wgt_slot_6, R.id.wgt_slot_6_photo, R.id.wgt_slot_6_scrim, R.id.wgt_slot_6_pip, R.id.wgt_slot_6_label, if (hasSubtitle) R.id.wgt_slot_6_sub else null),
+            PhotoSlot(R.id.wgt_slot_7, R.id.wgt_slot_7_photo, R.id.wgt_slot_7_scrim, R.id.wgt_slot_7_pip, R.id.wgt_slot_7_label, if (hasSubtitle) R.id.wgt_slot_7_sub else null),
         )
-        rv.setTextViewText(R.id.wgt_lamps_footer, footerText)
-        rv.setTextColor(R.id.wgt_lamps_footer, Color.parseColor(if (isLight) "#475569" else "#B4C0D4"))
+        return all.take(count)
     }
 
-    /** Guarantees every slot receives a unique shortcut (never wraps/duplicates Day). */
-    private fun resolveUnique(shortcuts: List<WidgetShortcut>, count: Int): List<WidgetShortcut> {
-        val unique = shortcuts.distinct()
-        val fallbackPool = WidgetShortcut.entries.filterNot { it in unique }
-        return (unique + fallbackPool).take(count)
+    /**
+     * Curated scene ordering matching Wicklux Home QUICK PRESETS (Wake Up, Cozy, Bedtime, Bright,
+     * Focus, Evening, Movie, Night) unless the user customized their widget plan picks.
+     */
+    private fun resolveCuratedScenes(state: RoomState, count: Int): List<WidgetShortcut> {
+        val isCustom = state.widgetPlan.picks != WidgetShortcut.DefaultPicks
+        val pool = if (isCustom) {
+            val userScenes = state.widgetPlan.picks.filter { it.scene != null }.distinct()
+            userScenes + WidgetShortcut.CuratedSceneOrder.filterNot { it in userScenes }
+        } else {
+            WidgetShortcut.CuratedSceneOrder
+        }
+        return pool.take(count)
     }
 
-    /** Keeps scene presets in top grid slots and Dimmer/Brighter in the bottom bar. */
-    private fun orderScenesThenNudges(shortcuts: List<WidgetShortcut>): List<WidgetShortcut> {
-        val scenes = shortcuts.filter { it.scene != null }
-        val nudges = shortcuts.filter { it.scene == null }
-        return scenes + nudges
-    }
-
-    private fun bindSlots(
+    private fun bindDimmerPair(
         context: Context,
         rv: RemoteViews,
-        slots: List<SlotBinding>,
+        isLight: Boolean,
+        circular: Boolean,
+        reqBase: Int,
+    ) {
+        val bg = when {
+            circular && isLight -> R.drawable.bg_wgt_circle_btn_light
+            circular -> R.drawable.bg_wgt_circle_btn
+            isLight -> R.drawable.bg_wgt_tile_light_neutral
+            else -> R.drawable.bg_wgt_tile_neutral
+        }
+        // Subtle secondary ink so Power stays the unmistakable primary action
+        val tint = Color.parseColor(if (isLight) "#334155" else "#CBD5E1")
+        rv.setInt(R.id.wgt_btn_dim, "setBackgroundResource", bg)
+        rv.setInt(R.id.wgt_btn_bright, "setBackgroundResource", bg)
+        rv.setInt(R.id.wgt_btn_dim, "setColorFilter", tint)
+        rv.setInt(R.id.wgt_btn_bright, "setColorFilter", tint)
+        rv.setOnClickPendingIntent(R.id.wgt_btn_dim, actionPendingIntent(context, reqBase + 1, "nudge", "-15"))
+        rv.setOnClickPendingIntent(R.id.wgt_btn_bright, actionPendingIntent(context, reqBase + 2, "nudge", "15"))
+    }
+
+    private fun bindPhotoSlots(
+        context: Context,
+        rv: RemoteViews,
+        slots: List<PhotoSlot>,
         shortcuts: List<WidgetShortcut>,
         state: RoomState,
         baseReqCode: Int,
         compact: Boolean,
-        isLight: Boolean,
     ) {
         slots.forEachIndexed { idx, slot ->
             val shortcut = shortcuts[idx]
-            val active = shortcut.scene != null && state.displayPower && state.activeScene == shortcut.scene
+            val scene = shortcut.scene
+            val active = scene != null && state.displayPower && state.activeScene == scene
 
-            rv.setImageViewResource(slot.iconId, shortcutIcon(shortcut))
+            rv.setImageViewResource(slot.photoId, shortcutPhoto(shortcut))
+            rv.setImageViewResource(
+                slot.scrimId,
+                if (active) R.drawable.bg_wgt_photo_scrim_active else R.drawable.bg_wgt_photo_scrim,
+            )
+            rv.setViewVisibility(slot.pipId, if (active) View.VISIBLE else View.GONE)
+
             rv.setTextViewText(slot.labelId, if (compact) shortcut.compactLabel else shortcut.label)
-
-            rv.setInt(
-                slot.containerId,
-                "setBackgroundResource",
-                when {
-                    active && isLight -> R.drawable.bg_wgt_tile_light_active
-                    active -> R.drawable.bg_widget_tile_active
-                    else -> shortcutRestBg(shortcut, isLight)
-                },
-            )
-            rv.setInt(
-                slot.iconId,
-                "setColorFilter",
-                if (active) {
-                    Color.parseColor(if (isLight) "#FFFFFF" else "#0B0E17")
-                } else {
-                    shortcutAccentColor(shortcut, isLight)
-                },
-            )
-            rv.setTextColor(
-                slot.labelId,
-                Color.parseColor(
-                    when {
-                        active && isLight -> "#FFFFFF"
-                        active -> "#0B0E17"
-                        isLight -> "#0F172A"
-                        else -> "#F4F7FC"
-                    },
-                ),
-            )
+            rv.setTextColor(slot.labelId, Color.parseColor("#FFFFFF"))
+            rv.setContentDescription(slot.containerId, shortcut.label)
 
             if (slot.subtitleId != null) {
-                val sub = shortcut.scene?.subtitle ?: when (shortcut) {
-                    WidgetShortcut.DIMMER -> "-15% step"
-                    WidgetShortcut.BRIGHTER -> "+15% step"
-                    else -> ""
-                }
+                val sub = scene?.subtitle.orEmpty()
+                rv.setViewVisibility(slot.subtitleId, if (sub.isNotBlank()) View.VISIBLE else View.GONE)
                 rv.setTextViewText(slot.subtitleId, sub)
                 rv.setTextColor(
                     slot.subtitleId,
-                    Color.parseColor(
-                        when {
-                            active && isLight -> "#CBD5E1"
-                            active -> "#475569"
-                            isLight -> "#475569"
-                            else -> "#94A3B8"
-                        },
-                    ),
+                    Color.parseColor(if (active) "#FDE68A" else "#C4D0E2"),
                 )
             }
 
-            val kind = if (shortcut.scene != null) "scene" else "nudge"
-            val payload = shortcut.scene?.id ?: shortcut.brightnessDelta?.toString()
-            rv.setOnClickPendingIntent(slot.containerId, actionPendingIntent(context, baseReqCode + idx, kind, payload))
+            val payload = scene?.id ?: shortcut.brightnessDelta?.toString()
+            rv.setOnClickPendingIntent(
+                slot.containerId,
+                actionPendingIntent(context, baseReqCode + idx, "scene", payload),
+            )
+        }
+    }
+
+    private fun shortcutPhoto(shortcut: WidgetShortcut): Int = when (shortcut) {
+        WidgetShortcut.WAKE_UP -> R.drawable.bg_preset_wakeup
+        WidgetShortcut.COZY -> R.drawable.bg_preset_cozy
+        WidgetShortcut.BEDTIME -> R.drawable.bg_preset_bedtime
+        WidgetShortcut.BRIGHT, WidgetShortcut.DAY -> R.drawable.bg_preset_bright
+        WidgetShortcut.FOCUS -> R.drawable.bg_preset_focus
+        WidgetShortcut.EVENING -> R.drawable.bg_preset_relax
+        WidgetShortcut.MOVIE -> R.drawable.bg_preset_movie
+        WidgetShortcut.NIGHT -> R.drawable.bg_preset_fireplace
+        else -> R.drawable.bg_preset_cozy
+    }
+
+    private fun liveAmbientColor(kelvin: Int, rgb: Triple<Int, Int, Int>?): Int {
+        if (rgb != null) {
+            return Color.rgb(rgb.first.coerceIn(0, 255), rgb.second.coerceIn(0, 255), rgb.third.coerceIn(0, 255))
+        }
+        return when {
+            kelvin <= 2300 -> Color.parseColor("#FB923C")
+            kelvin <= 3200 -> Color.parseColor("#FBBF24")
+            kelvin <= 4200 -> Color.parseColor("#FDE68A")
+            else -> Color.parseColor("#60A5FA")
         }
     }
 
@@ -453,51 +458,6 @@ object WickWidgetRenderer {
             kelvin <= 3200 -> R.drawable.bg_wgt_orb_warm
             kelvin <= 4200 -> R.drawable.bg_wgt_orb_neutral
             else -> R.drawable.bg_wgt_orb_cool
-        }
-    }
-
-    private fun shortcutIcon(shortcut: WidgetShortcut): Int = when (shortcut) {
-        WidgetShortcut.DAY -> R.drawable.ic_wgt_sun
-        WidgetShortcut.NIGHT -> R.drawable.ic_wgt_moon
-        WidgetShortcut.COZY -> R.drawable.ic_wgt_lamp
-        WidgetShortcut.MOVIE -> R.drawable.ic_wgt_movie
-        WidgetShortcut.DIMMER -> R.drawable.ic_wgt_minus
-        WidgetShortcut.BRIGHTER -> R.drawable.ic_wgt_plus
-    }
-
-    private fun shortcutRestBg(shortcut: WidgetShortcut, isLight: Boolean): Int = if (isLight) {
-        when (shortcut) {
-            WidgetShortcut.DAY -> R.drawable.bg_wgt_tile_light_jade
-            WidgetShortcut.NIGHT -> R.drawable.bg_wgt_tile_light_plum
-            WidgetShortcut.COZY -> R.drawable.bg_wgt_tile_light_peach
-            WidgetShortcut.MOVIE -> R.drawable.bg_wgt_tile_light_sky
-            WidgetShortcut.DIMMER, WidgetShortcut.BRIGHTER -> R.drawable.bg_wgt_tile_light_neutral
-        }
-    } else {
-        when (shortcut) {
-            WidgetShortcut.DAY -> R.drawable.bg_wgt_tile_jade
-            WidgetShortcut.NIGHT -> R.drawable.bg_wgt_tile_plum
-            WidgetShortcut.COZY -> R.drawable.bg_wgt_tile_peach
-            WidgetShortcut.MOVIE -> R.drawable.bg_wgt_tile_sky
-            WidgetShortcut.DIMMER, WidgetShortcut.BRIGHTER -> R.drawable.bg_wgt_tile_neutral
-        }
-    }
-
-    private fun shortcutAccentColor(shortcut: WidgetShortcut, isLight: Boolean): Int = if (isLight) {
-        when (shortcut) {
-            WidgetShortcut.DAY -> Color.parseColor("#065F46")
-            WidgetShortcut.NIGHT -> Color.parseColor("#5B21B6")
-            WidgetShortcut.COZY -> Color.parseColor("#9A3412")
-            WidgetShortcut.MOVIE -> Color.parseColor("#1E40AF")
-            WidgetShortcut.DIMMER, WidgetShortcut.BRIGHTER -> Color.parseColor("#92400E")
-        }
-    } else {
-        when (shortcut) {
-            WidgetShortcut.DAY -> Color.parseColor("#6EE7B7")
-            WidgetShortcut.NIGHT -> Color.parseColor("#DDD6FE")
-            WidgetShortcut.COZY -> Color.parseColor("#FDBA74")
-            WidgetShortcut.MOVIE -> Color.parseColor("#7DD3FC")
-            WidgetShortcut.DIMMER, WidgetShortcut.BRIGHTER -> Color.parseColor("#FDE68A")
         }
     }
 
