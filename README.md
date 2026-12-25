@@ -14,7 +14,7 @@
 
   <p>
     <a href="#why-i-made-wicklux">Story</a> ·
-    <a href="#screenshots">Screenshots</a> ·
+    <a href="#demo">Demo</a> ·
     <a href="#what-you-can-do">Features</a> ·
     <a href="#getting-started">Get Started</a> ·
     <a href="#faq">FAQ</a>
@@ -33,22 +33,14 @@ I wanted a lighting app that responds right away over home Wi-Fi, feels calm and
 
 ---
 
-## Screenshots
+## Demo
 
-| Home | Photographic Presets | Resizable Home Widgets |
-| :---: | :---: | :---: |
-| <img src="docs/media/screenshots/home.png" alt="Wicklux Home Screen" width="220" /> | <img src="docs/media/screenshots/presets.png" alt="Wicklux Presets Gallery" width="220" /> | <img src="docs/media/screenshots/widgets.png" alt="Wicklux Resizable Home-Screen Widgets" width="220" /> |
-
-<details>
-<summary><strong>More screenshots</strong> — Direct-Drag Dial, Routines &amp; Settings</summary>
-
-<br />
-
-| White &amp; Direct-Drag Dial | Routines Directory | Grouped Settings |
-| :---: | :---: | :---: |
-| <img src="docs/media/screenshots/tune-white.png" alt="Wicklux White & Direct-Drag Dial" width="220" /> | <img src="docs/media/screenshots/routines.png" alt="Wicklux Routines Directory" width="220" /> | <img src="docs/media/screenshots/settings.png" alt="Wicklux Settings Screen" width="220" /> |
-
-</details>
+<div align="center">
+  <a href="docs/media/wicklux-promo.mp4">
+    <img src="docs/media/wicklux-promo-poster.jpg" alt="Watch the Wicklux promo video (0:27, 1080p)" width="820" />
+  </a>
+  <p><sub>Click the preview above to watch the full 1080p promo video with sound (<a href="docs/media/wicklux-promo.mp4">docs/media/wicklux-promo.mp4</a>).</sub></p>
+</div>
 
 ---
 
