@@ -1,5 +1,7 @@
 package dev.wick.app.ui.screens
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -42,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,8 +55,10 @@ import dev.wick.app.data.WickRepository
 import dev.wick.app.ui.components.GlassTabItem
 import dev.wick.app.ui.components.GlassTabs
 import dev.wick.app.ui.components.SkyBackground
+import dev.wick.app.ui.components.WickBottomSheet
 import dev.wick.app.ui.components.WickGlyph
 import dev.wick.app.ui.components.WickIcon
+import dev.wick.app.ui.components.WickSheetButton
 import dev.wick.app.ui.components.springPressable
 import dev.wick.app.ui.theme.kelvinOrbColors
 import dev.wick.app.ui.theme.wickColors
@@ -81,6 +86,7 @@ fun WickRoot(repository: WickRepository) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var childRoute by remember { mutableStateOf(ChildRoute.NONE) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
+    var showVpnHelpSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(repoBanner) {
         if (repoBanner != null) {
@@ -125,35 +131,66 @@ fun WickRoot(repository: WickRepository) {
                 .fillMaxSize()
                 .statusBarsPadding(),
         ) {
-            // Non-blocking Offline Recovery Banner (if LAN unreachable)
+            // Non-blocking Offline / VPN Recovery Banner (if LAN unreachable)
             AnimatedVisibility(
                 visible = state.isOffline,
                 enter = fadeIn() + slideInVertically { -it / 2 },
                 exit = fadeOut() + slideOutVertically { -it / 2 },
             ) {
+                val bannerTone = if (state.isVpnActive) c.amber else c.tomatoTone
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp, vertical = 8.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .background(c.tomatoTone.container)
-                        .border(1.dp, c.tomatoTone.border, RoundedCornerShape(18.dp))
-                        .springPressable { repository.retryConnection() }
+                        .background(bannerTone.container)
+                        .border(1.dp, bannerTone.border, RoundedCornerShape(18.dp))
+                        .springPressable {
+                            if (state.isVpnActive) {
+                                showVpnHelpSheet = true
+                            } else {
+                                repository.retryConnection()
+                            }
+                        }
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        WickIcon(glyph = WickGlyph.WIFI_OFF, tint = c.tomatoTone.accent, size = 18.dp)
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        WickIcon(glyph = WickGlyph.WIFI_OFF, tint = bannerTone.accent, size = 18.dp)
                         Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = "Offline on local Wi-Fi · Tap to retry",
-                            color = c.ink,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Column {
+                            Text(
+                                text = if (state.isVpnActive) {
+                                    "VPN is blocking local Wi-Fi"
+                                } else {
+                                    "Offline on local Wi-Fi · Tap to retry"
+                                },
+                                color = c.ink,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            if (state.isVpnActive) {
+                                Text(
+                                    text = "Tap for quick fix · Enable LAN in your VPN app",
+                                    color = c.inkSoft,
+                                    fontSize = 11.5.sp,
+                                )
+                            }
+                        }
                     }
-                    WickIcon(glyph = WickGlyph.REFRESH, tint = c.tomatoTone.accent, size = 16.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .springPressable { repository.retryConnection() }
+                            .padding(6.dp),
+                    ) {
+                        WickIcon(glyph = WickGlyph.REFRESH, tint = bannerTone.accent, size = 16.dp)
+                    }
                 }
             }
 
@@ -298,6 +335,57 @@ fun WickRoot(repository: WickRepository) {
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+
+        if (showVpnHelpSheet) {
+            val context = LocalContext.current
+            WickBottomSheet(
+                title = "Allow local Wi-Fi in VPN",
+                subtitle = "Your VPN is currently blocking local bulb traffic (192.168.x.x)",
+                onDismiss = { showVpnHelpSheet = false },
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "1. Open your VPN app (e.g. Proton VPN, WARP, WireGuard).",
+                        color = c.ink,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "2. Go to Settings → turn on LAN connections (or Local network access).",
+                        color = c.ink,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "3. Or open Split Tunneling and exclude Wicklux so local lights stay instant while your VPN stays on.",
+                        color = c.inkSoft,
+                        fontSize = 13.sp,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    WickSheetButton(
+                        label = "Android VPN",
+                        primary = false,
+                        onClick = {
+                            showVpnHelpSheet = false
+                            runCatching { context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    WickSheetButton(
+                        label = "Retry Wi-Fi",
+                        onClick = {
+                            showVpnHelpSheet = false
+                            repository.retryConnection()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
         }
     }
 }

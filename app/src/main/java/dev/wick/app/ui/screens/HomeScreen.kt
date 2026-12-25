@@ -447,7 +447,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Text(
-                            text = "All 14",
+                            text = "All 16",
                             color = c.amber.accent,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -457,11 +457,11 @@ fun HomeScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PresetPhotoCard(
-                        preset = ScenePreset.RELAX,
-                        isActive = displayPower && (state.activeScene == ScenePreset.RELAX || state.activeScene == ScenePreset.EVENING),
+                        preset = ScenePreset.WAKE_UP,
+                        isActive = displayPower && state.activeScene == ScenePreset.WAKE_UP,
                         onClick = {
                             feel(Feel.TICK)
-                            onSelectScene(ScenePreset.RELAX)
+                            onSelectScene(ScenePreset.WAKE_UP)
                         },
                         modifier = Modifier.weight(1f),
                     )
@@ -477,11 +477,11 @@ fun HomeScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PresetPhotoCard(
-                        preset = ScenePreset.WIND_DOWN,
-                        isActive = displayPower && (state.activeScene == ScenePreset.WIND_DOWN || state.activeScene == ScenePreset.NIGHT),
+                        preset = ScenePreset.BEDTIME,
+                        isActive = displayPower && (state.activeScene == ScenePreset.BEDTIME || state.activeScene == ScenePreset.NIGHT),
                         onClick = {
                             feel(Feel.TICK)
-                            onSelectScene(ScenePreset.WIND_DOWN)
+                            onSelectScene(ScenePreset.BEDTIME)
                         },
                         modifier = Modifier.weight(1f),
                     )

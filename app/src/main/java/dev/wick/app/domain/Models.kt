@@ -67,14 +67,15 @@ enum class ScenePreset(
     MOVIE("movie", "Movie", "22% · Dim", 22, 2200, wizSceneId = 18, category = SceneCategory.VIBE),
 
     // Daily & Task
-    WAKE_UP("wakeup", "Wake Up", "70% · Sunrise", 70, 4000, wizSceneId = 9, category = SceneCategory.DAILY),
+    WAKE_UP("wakeup", "Wake Up", "Sunrise fade", 70, 4000, wizSceneId = 9, category = SceneCategory.DAILY),
     FOCUS("focus", "Focus", "90% · Study", 90, 4600, wizSceneId = 15, category = SceneCategory.DAILY),
     READING("reading", "Reading", "65% · Page", 65, 2900, category = SceneCategory.DAILY),
     BRIGHT("bright", "Bright", "100% · Clean", 100, 4100, category = SceneCategory.DAILY),
 
     // Relax & Sleep
     RELAX("relax", "Relax", "45% · Unwind", 45, 2700, wizSceneId = 16, category = SceneCategory.RELAX),
-    WIND_DOWN("winddown", "Wind Down", "20% · Amber", 20, 2200, wizSceneId = 10, category = SceneCategory.RELAX),
+    WIND_DOWN("winddown", "Wind Down", "22% · Warm", 22, 2200, wizSceneId = 14, category = SceneCategory.RELAX),
+    BEDTIME("bedtime", "Bedtime", "Sleep fade", 12, 2100, wizSceneId = 10, category = SceneCategory.RELAX),
     DEEP_RED("deepred", "Deep Red", "10% · Midnight", 10, 2100, rgb = Triple(255, 28, 12), category = SceneCategory.RELAX),
 
     // Vibe & Entertainment
@@ -90,7 +91,7 @@ enum class ScenePreset(
     companion object {
         val HomeMoods: List<ScenePreset> = listOf(EVENING, COZY, NIGHT, DAY)
         val DailyModes: List<ScenePreset> = listOf(WAKE_UP, FOCUS, READING, BRIGHT)
-        val RelaxModes: List<ScenePreset> = listOf(RELAX, COZY, WIND_DOWN, DEEP_RED)
+        val RelaxModes: List<ScenePreset> = listOf(RELAX, COZY, WIND_DOWN, BEDTIME, DEEP_RED, CANDLELIGHT)
         val VibeModes: List<ScenePreset> = listOf(MOVIE, GAMING, SPA, TOKYO, FIREPLACE, PARTY)
         val ExtendedModes: List<ScenePreset> = DailyModes + RelaxModes + VibeModes
 
@@ -286,6 +287,7 @@ data class RoomState(
     val widgetPlan: WidgetPlan = WidgetPlan(),
     val widgetLinkState: WidgetLinkState = WidgetLinkState.SYNCED,
     val isOffline: Boolean = false,
+    val isVpnActive: Boolean = false,
     val isScanning: Boolean = false,
     val lastSyncedLabel: String = "Just now",
     val sleepTimerEndEpochMs: Long? = null,

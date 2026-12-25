@@ -20,29 +20,46 @@ import java.net.SocketTimeoutException
  */
 class WizUdpAdapter(
     private val commandTimeoutMs: Int = 450,
+    private val networkProvider: LanNetworkProvider = NoOpLanNetworkProvider,
 ) : LightAdapter {
     override val protocol: ProtocolKind = ProtocolKind.WIZ_UDP
 
     private val fastSocketLock = Any()
     @Volatile
     private var fastSocket: DatagramSocket? = null
+    @Volatile
+    private var fastSocketNetworkHandle: Long? = null
 
     private fun obtainFastSocket(): DatagramSocket {
+        val desiredHandle = networkProvider.wifiNetworkHandle()
         val current = fastSocket
-        if (current != null && !current.isClosed) return current
-        return DatagramSocket().also { fastSocket = it }
+        if (current != null && !current.isClosed && fastSocketNetworkHandle == desiredHandle) {
+            return current
+        }
+        runCatching { current?.close() }
+        val fresh = DatagramSocket()
+        fastSocketNetworkHandle = networkProvider.bindToWifi(fresh)
+        fastSocket = fresh
+        return fresh
     }
 
     /** Ultra-fast fire-and-forget UDP send for continuous slider/dial scrubbing (zero socket allocation, zero wait). */
     suspend fun sendFast(device: LightDevice, command: LightCommand): Boolean = withContext(Dispatchers.IO) {
         if (!ProtocolCodec.isValidLocalLanIp(device.ipAddress)) return@withContext false
         val payload = ProtocolCodec.buildWizSetPilotJson(command).toByteArray(Charsets.UTF_8)
-        runCatching {
-            val addr = InetAddress.getByName(device.ipAddress)
-            val packet = DatagramPacket(payload, payload.size, addr, ProtocolCodec.WIZ_UDP_PORT)
+        val addr = runCatching { InetAddress.getByName(device.ipAddress) }.getOrNull() ?: return@withContext false
+        val packet = DatagramPacket(payload, payload.size, addr, ProtocolCodec.WIZ_UDP_PORT)
+        val primaryOk = runCatching {
             synchronized(fastSocketLock) {
                 obtainFastSocket().send(packet)
             }
+            true
+        }.getOrDefault(false)
+        if (primaryOk) return@withContext true
+
+        // Fallback to default route (e.g. home WireGuard/Tailscale VPN when Wi-Fi bind isn't routable)
+        runCatching {
+            DatagramSocket().use { it.send(packet) }
             true
         }.getOrDefault(false)
     }
@@ -52,10 +69,14 @@ class WizUdpAdapter(
         val probe = ProtocolCodec.buildWizGetPilotJson().toByteArray(Charsets.UTF_8)
         runCatching {
             DatagramSocket().use { socket ->
+                networkProvider.bindToWifi(socket)
                 socket.broadcast = true
                 socket.soTimeout = 200
-                val broadcastAddr = InetAddress.getByName("255.255.255.255")
-                socket.send(DatagramPacket(probe, probe.size, broadcastAddr, ProtocolCodec.WIZ_UDP_PORT))
+                networkProvider.broadcastAddresses().forEach { bcast ->
+                    runCatching {
+                        socket.send(DatagramPacket(probe, probe.size, bcast, ProtocolCodec.WIZ_UDP_PORT))
+                    }
+                }
 
                 val deadline = System.currentTimeMillis() + timeoutMs
                 val buf = ByteArray(1024)
@@ -101,18 +122,13 @@ class WizUdpAdapter(
             }
             val start = System.currentTimeMillis()
             val payload = ProtocolCodec.buildWizSetPilotJson(command).toByteArray(Charsets.UTF_8)
-            val res = runCatching {
-                DatagramSocket().use { socket ->
-                    socket.soTimeout = commandTimeoutMs
-                    val addr = InetAddress.getByName(device.ipAddress)
-                    socket.send(DatagramPacket(payload, payload.size, addr, ProtocolCodec.WIZ_UDP_PORT))
-                    val buf = ByteArray(512)
-                    val rx = DatagramPacket(buf, buf.size)
-                    socket.receive(rx)
-                    val reply = String(rx.data, 0, rx.length, Charsets.UTF_8)
-                    reply.contains("\"success\":true") || reply.contains("\"result\"")
+            val res = sendAndReceiveReply(device.ipAddress, payload, bindWifi = true)
+                .let { first ->
+                    if (first.getOrDefault(false)) first
+                    else if (networkProvider.wifiNetworkHandle() != null) {
+                        sendAndReceiveReply(device.ipAddress, payload, bindWifi = false)
+                    } else first
                 }
-            }
             val elapsed = System.currentTimeMillis() - start
             if (res.getOrDefault(false)) {
                 CommandResult(device.id, delivered = true, latencyMs = elapsed)
@@ -129,10 +145,35 @@ class WizUdpAdapter(
     override suspend fun queryState(device: LightDevice): LightCommand? = withContext(Dispatchers.IO) {
         if (!ProtocolCodec.isValidLocalLanIp(device.ipAddress)) return@withContext null
         val probe = ProtocolCodec.buildWizGetPilotJson().toByteArray(Charsets.UTF_8)
+        queryWithSocket(device.ipAddress, probe, bindWifi = true)
+            ?: if (networkProvider.wifiNetworkHandle() != null) {
+                queryWithSocket(device.ipAddress, probe, bindWifi = false)
+            } else {
+                null
+            }
+    }
+
+    private fun sendAndReceiveReply(ip: String, payload: ByteArray, bindWifi: Boolean): Result<Boolean> =
         runCatching {
             DatagramSocket().use { socket ->
+                if (bindWifi) networkProvider.bindToWifi(socket)
                 socket.soTimeout = commandTimeoutMs
-                val addr = InetAddress.getByName(device.ipAddress)
+                val addr = InetAddress.getByName(ip)
+                socket.send(DatagramPacket(payload, payload.size, addr, ProtocolCodec.WIZ_UDP_PORT))
+                val buf = ByteArray(512)
+                val rx = DatagramPacket(buf, buf.size)
+                socket.receive(rx)
+                val reply = String(rx.data, 0, rx.length, Charsets.UTF_8)
+                reply.contains("\"success\":true") || reply.contains("\"result\"")
+            }
+        }
+
+    private fun queryWithSocket(ip: String, probe: ByteArray, bindWifi: Boolean): LightCommand? =
+        runCatching {
+            DatagramSocket().use { socket ->
+                if (bindWifi) networkProvider.bindToWifi(socket)
+                socket.soTimeout = commandTimeoutMs
+                val addr = InetAddress.getByName(ip)
                 socket.send(DatagramPacket(probe, probe.size, addr, ProtocolCodec.WIZ_UDP_PORT))
                 val buf = ByteArray(1024)
                 val rx = DatagramPacket(buf, buf.size)
@@ -140,5 +181,4 @@ class WizUdpAdapter(
                 ProtocolCodec.parseWizPilotResponse(String(rx.data, 0, rx.length, Charsets.UTF_8))
             }
         }.getOrNull()
-    }
 }

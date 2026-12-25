@@ -543,7 +543,8 @@ internal fun presetPhotoRes(preset: ScenePreset): Int = when (preset) {
     ScenePreset.BRIGHT, ScenePreset.DAY -> R.drawable.bg_preset_bright
     ScenePreset.RELAX, ScenePreset.EVENING -> R.drawable.bg_preset_relax
     ScenePreset.COZY -> R.drawable.bg_preset_cozy
-    ScenePreset.WIND_DOWN, ScenePreset.NIGHT, ScenePreset.SUNSET -> R.drawable.bg_preset_winddown
+    ScenePreset.WIND_DOWN, ScenePreset.SUNSET -> R.drawable.bg_preset_winddown
+    ScenePreset.BEDTIME, ScenePreset.NIGHT -> R.drawable.bg_preset_bedtime
     ScenePreset.DEEP_RED -> R.drawable.bg_preset_deepred
     ScenePreset.MOVIE -> R.drawable.bg_preset_movie
     ScenePreset.GAMING -> R.drawable.bg_preset_gaming

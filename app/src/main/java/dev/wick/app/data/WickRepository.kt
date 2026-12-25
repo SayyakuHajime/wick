@@ -14,6 +14,7 @@ import dev.wick.app.domain.SkyTheme
 import dev.wick.app.domain.WidgetLinkState
 import dev.wick.app.domain.WidgetShortcut
 import dev.wick.app.domain.WidgetSize
+import dev.wick.app.protocol.AndroidLanNetworkProvider
 import dev.wick.app.protocol.TuyaLanAdapter
 import dev.wick.app.protocol.WizUdpAdapter
 import dev.wick.app.scheduler.RoutineScheduler
@@ -40,8 +41,9 @@ import kotlinx.coroutines.launch
 class WickRepository(private val context: Context) {
     private val appContext = context.applicationContext
     private val store = SettingsStore(appContext)
-    private val wizAdapter = WizUdpAdapter()
-    private val tuyaAdapter = TuyaLanAdapter()
+    private val lanNetworkProvider = AndroidLanNetworkProvider(appContext)
+    private val wizAdapter = WizUdpAdapter(networkProvider = lanNetworkProvider)
+    private val tuyaAdapter = TuyaLanAdapter(networkProvider = lanNetworkProvider)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _state = MutableStateFlow(store.load())
@@ -66,10 +68,14 @@ class WickRepository(private val context: Context) {
         if (wizDevices.isEmpty()) return
 
         scope.launch {
+            val vpnOn = lanNetworkProvider.isVpnActive()
             val probed = coroutineScope {
                 wizDevices.map { d -> async { d.id to wizAdapter.queryState(d) } }.awaitAll().toMap()
             }
-            if (probed.values.none { it != null }) return@launch
+            if (probed.values.none { it != null }) {
+                _state.update { it.copy(isOffline = true, isVpnActive = vpnOn) }
+                return@launch
+            }
             mutate { current ->
                 val updatedDevices = current.devices.map { d ->
                     val p = probed[d.id]
@@ -94,6 +100,7 @@ class WickRepository(private val context: Context) {
                     kelvin = firstLive?.kelvin ?: current.kelvin,
                     activeRgb = firstLive?.rgb ?: current.activeRgb,
                     isOffline = false,
+                    isVpnActive = vpnOn,
                     widgetLinkState = WidgetLinkState.SYNCED,
                     lastSyncedLabel = "Just now",
                 )
@@ -506,18 +513,28 @@ class WickRepository(private val context: Context) {
     fun retryConnection() {
         _state.update { it.copy(widgetLinkState = WidgetLinkState.SENDING) }
         scope.launch {
+            val vpnOn = lanNetworkProvider.isVpnActive()
             val wiz = _state.value.placeDevices.firstOrNull { it.protocol == ProtocolKind.WIZ_UDP }
             val probe = wiz?.let { wizAdapter.queryState(it) }
+            val offline = wiz != null && probe == null
             mutate { current ->
                 current.copy(
-                    isOffline = false,
-                    widgetLinkState = WidgetLinkState.SYNCED,
+                    isOffline = offline,
+                    isVpnActive = vpnOn,
+                    widgetLinkState = if (offline) WidgetLinkState.OFFLINE else WidgetLinkState.SYNCED,
                     brightness = probe?.brightness ?: current.brightness,
                     kelvin = probe?.kelvin ?: current.kelvin,
-                    lastSyncedLabel = "Just now",
+                    lastSyncedLabel = if (offline) "No reply on Wi-Fi" else "Just now",
                 )
             }
-            emitBanner(if (probe != null) "Connected on local Wi-Fi" else "Ready on local Wi-Fi")
+            emitBanner(
+                when {
+                    probe != null -> "Connected on local Wi-Fi"
+                    offline && vpnOn -> "VPN may be blocking local Wi-Fi"
+                    offline -> "No reply from lamp on Wi-Fi"
+                    else -> "Ready on local Wi-Fi"
+                },
+            )
         }
     }
 
@@ -575,7 +592,22 @@ class WickRepository(private val context: Context) {
 
     private fun dispatchTargets(targets: List<LightDevice>, command: LightCommand) {
         scope.launch {
-            sendToAllDevices(targets, command)
+            val results = sendToAllDevices(targets, command)
+            val anyConfigured = targets.any {
+                (it.protocol == ProtocolKind.WIZ_UDP && it.ipAddress.isNotBlank()) ||
+                    it.tuyaLocalKey.isNotBlank()
+            }
+            if (anyConfigured) {
+                val anyDelivered = results.any { it.delivered }
+                val vpnOn = lanNetworkProvider.isVpnActive()
+                _state.update { current ->
+                    current.copy(
+                        isOffline = !anyDelivered,
+                        isVpnActive = vpnOn,
+                        widgetLinkState = if (anyDelivered) WidgetLinkState.SYNCED else WidgetLinkState.OFFLINE,
+                    )
+                }
+            }
             WickWidgetRenderer.updateAllWidgets(appContext, _state.value)
         }
     }

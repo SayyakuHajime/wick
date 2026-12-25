@@ -429,6 +429,7 @@ private fun RoutineEditorSheet(
         ScenePreset.RELAX,
         ScenePreset.COZY,
         ScenePreset.WIND_DOWN,
+        ScenePreset.BEDTIME,
         ScenePreset.DEEP_RED,
         ScenePreset.MOVIE,
         ScenePreset.GAMING,

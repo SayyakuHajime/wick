@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class TuyaLanAdapter(
     private val connectTimeoutMs: Int = 1100,
+    private val networkProvider: LanNetworkProvider = NoOpLanNetworkProvider,
 ) : LightAdapter {
     override val protocol: ProtocolKind = ProtocolKind.BARDI_TUYA_TCP
     private val sequence = AtomicInteger(1)
@@ -54,19 +55,11 @@ class TuyaLanAdapter(
                 sequence = sequence.getAndIncrement(),
                 version = device.tuyaVersion,
             )
-            val attempt = runCatching {
-                Socket().use { socket ->
-                    socket.tcpNoDelay = true
-                    socket.connect(InetSocketAddress(device.ipAddress, ProtocolCodec.TUYA_TCP_PORT), connectTimeoutMs)
-                    socket.soTimeout = connectTimeoutMs
-                    socket.getOutputStream().apply {
-                        write(frame)
-                        flush()
-                    }
-                    val rx = ByteArray(256)
-                    val read = socket.getInputStream().read(rx)
-                    read >= 16
-                }
+            val attempt = sendTcpFrame(device.ipAddress, frame, bindWifi = true).let { first ->
+                if (first.getOrDefault(false)) first
+                else if (networkProvider.wifiNetworkHandle() != null) {
+                    sendTcpFrame(device.ipAddress, frame, bindWifi = false)
+                } else first
             }
             val elapsed = System.currentTimeMillis() - start
             if (attempt.getOrDefault(false)) {
@@ -82,4 +75,21 @@ class TuyaLanAdapter(
         }
 
     override suspend fun queryState(device: LightDevice): LightCommand? = null
+
+    private fun sendTcpFrame(ip: String, frame: ByteArray, bindWifi: Boolean): Result<Boolean> =
+        runCatching {
+            Socket().use { socket ->
+                if (bindWifi) networkProvider.bindToWifi(socket)
+                socket.tcpNoDelay = true
+                socket.connect(InetSocketAddress(ip, ProtocolCodec.TUYA_TCP_PORT), connectTimeoutMs)
+                socket.soTimeout = connectTimeoutMs
+                socket.getOutputStream().apply {
+                    write(frame)
+                    flush()
+                }
+                val rx = ByteArray(256)
+                val read = socket.getInputStream().read(rx)
+                read >= 16
+            }
+        }
 }
