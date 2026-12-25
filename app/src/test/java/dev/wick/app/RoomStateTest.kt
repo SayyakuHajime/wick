@@ -95,4 +95,69 @@ class RoomStateTest {
         assertEquals(45, applied.brightness)
         assertEquals(2600, applied.kelvin)
     }
+
+    @Test
+    fun multiRoomSummariesToggleDimAndAllOffOperatePerRoom() {
+        val devices = listOf(
+            dev.wick.app.domain.LightDevice(
+                id = "b1", name = "Ceiling", room = "Bedroom", brand = "WiZ",
+                protocol = dev.wick.app.domain.ProtocolKind.WIZ_UDP,
+                form = dev.wick.app.domain.LampForm.CEILING_DOWNLIGHT,
+                ipAddress = "192.168.1.10", isOn = true, brightness = 60, kelvin = 2700,
+            ),
+            dev.wick.app.domain.LightDevice(
+                id = "b2", name = "Bedside", room = "Bedroom", brand = "Bardi",
+                protocol = dev.wick.app.domain.ProtocolKind.BARDI_TUYA_TCP,
+                form = dev.wick.app.domain.LampForm.BEDSIDE_LAMP,
+                ipAddress = "192.168.1.11", isOn = true, brightness = 40, kelvin = 2700,
+            ),
+            dev.wick.app.domain.LightDevice(
+                id = "l1", name = "Main", room = "Living Room", brand = "WiZ",
+                protocol = dev.wick.app.domain.ProtocolKind.WIZ_UDP,
+                form = dev.wick.app.domain.LampForm.CEILING_DOWNLIGHT,
+                ipAddress = "192.168.1.12", isOn = true, brightness = 88, kelvin = 4200,
+            ),
+            dev.wick.app.domain.LightDevice(
+                id = "k1", name = "Counter", room = "Kitchen", brand = "WiZ",
+                protocol = dev.wick.app.domain.ProtocolKind.WIZ_UDP,
+                form = dev.wick.app.domain.LampForm.LIGHT_STRIP,
+                ipAddress = "192.168.1.13", isOn = false, brightness = 90, kelvin = 4400,
+            ),
+        )
+        val state = RoomState(devices = devices)
+        assertTrue(state.isMultiRoom)
+        assertEquals(3, state.roomSummaries.size)
+        assertEquals(2, state.onRoomCount)
+        assertEquals(50, state.roomSummaries.first { it.name == "Bedroom" }.brightness)
+
+        // Toggling Living Room off leaves Bedroom ON and Kitchen OFF
+        val afterToggle = state.toggleRoomPower("Living Room")
+        assertEquals(1, afterToggle.onRoomCount)
+        assertFalse(afterToggle.roomSummaries.first { it.name == "Living Room" }.isOn)
+        assertTrue(afterToggle.roomSummaries.first { it.name == "Bedroom" }.isOn)
+
+        // Scrubbing Kitchen brightness wakes ONLY Kitchen to 35%
+        val afterScrub = afterToggle.setRoomBrightness("Kitchen", 35)
+        assertEquals(2, afterScrub.onRoomCount)
+        val kitchen = afterScrub.roomSummaries.first { it.name == "Kitchen" }
+        assertTrue(kitchen.isOn)
+        assertEquals(35, kitchen.brightness)
+        assertEquals(50, afterScrub.roomSummaries.first { it.name == "Bedroom" }.brightness)
+
+        // Focusing a room updates displayBrightness & displayKelvin to that room's live state
+        val focusedLiving = afterScrub.copy(selectedRoom = "Living Room")
+        assertFalse(focusedLiving.displayPower)
+        assertEquals(88, focusedLiving.displayBrightness)
+        assertEquals(4200, focusedLiving.displayKelvin)
+
+        // Individual bulb scrubbing dims ONLY that exact bulb
+        val singleBulbDimmed = afterScrub.setDeviceBrightness("b2", 18)
+        assertEquals(18, singleBulbDimmed.devices.first { it.id == "b2" }.brightness)
+        assertEquals(60, singleBulbDimmed.devices.first { it.id == "b1" }.brightness)
+
+        // Master All Off turns off every room
+        val allOff = singleBulbDimmed.setAllRoomsPower(false)
+        assertEquals(0, allOff.onRoomCount)
+        assertFalse(allOff.power)
+    }
 }

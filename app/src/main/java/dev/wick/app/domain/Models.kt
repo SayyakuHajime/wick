@@ -41,7 +41,7 @@ data class CustomMood(
     val coverImageFile: String? = null,
 ) {
     val subtitle: String
-        get() = if (rgb != null) "$brightness% · Color" else "$brightness% · $kelvin K"
+        get() = if (rgb != null) "$brightness% Color" else "$brightness%, $kelvin K"
 }
 
 enum class SceneCategory(val label: String) {
@@ -62,33 +62,33 @@ enum class ScenePreset(
     val category: SceneCategory = SceneCategory.RELAX,
 ) {
     // Home 4 + legacy
-    EVENING("evening", "Evening", "64% · Warm", 64, 3000, category = SceneCategory.RELAX),
-    COZY("cozy", "Cozy", "36% · Soft", 36, 2400, wizSceneId = 6, category = SceneCategory.RELAX),
-    NIGHT("night", "Night", "8% · Sleep", 8, 2100, wizSceneId = 14, category = SceneCategory.RELAX),
-    DAY("day", "Day", "100% · Crisp", 100, 5000, wizSceneId = 12, category = SceneCategory.DAILY),
-    MOVIE("movie", "Movie", "22% · Dim", 22, 2200, wizSceneId = 18, category = SceneCategory.VIBE),
+    EVENING("evening", "Evening", "64% warm", 64, 3000, category = SceneCategory.RELAX),
+    COZY("cozy", "Cozy", "36% soft", 36, 2400, wizSceneId = 6, category = SceneCategory.RELAX),
+    NIGHT("night", "Night", "8% dim", 8, 2100, wizSceneId = 14, category = SceneCategory.RELAX),
+    DAY("day", "Day", "100% crisp", 100, 5000, wizSceneId = 12, category = SceneCategory.DAILY),
+    MOVIE("movie", "Movie", "22% dim", 22, 2200, wizSceneId = 18, category = SceneCategory.VIBE),
 
     // Daily & Task
     WAKE_UP("wakeup", "Wake Up", "Sunrise fade", 70, 4000, wizSceneId = 9, category = SceneCategory.DAILY),
-    FOCUS("focus", "Focus", "90% · Study", 90, 4600, wizSceneId = 15, category = SceneCategory.DAILY),
-    READING("reading", "Reading", "65% · Page", 65, 2900, category = SceneCategory.DAILY),
-    BRIGHT("bright", "Bright", "100% · Clean", 100, 4100, category = SceneCategory.DAILY),
+    FOCUS("focus", "Focus", "90% study", 90, 4600, wizSceneId = 15, category = SceneCategory.DAILY),
+    READING("reading", "Reading", "65% warm", 65, 2900, category = SceneCategory.DAILY),
+    BRIGHT("bright", "Bright", "100% clean", 100, 4100, category = SceneCategory.DAILY),
 
     // Relax & Sleep
-    RELAX("relax", "Relax", "45% · Unwind", 45, 2700, wizSceneId = 16, category = SceneCategory.RELAX),
-    WIND_DOWN("winddown", "Wind Down", "22% · Warm", 22, 2200, wizSceneId = 14, category = SceneCategory.RELAX),
+    RELAX("relax", "Relax", "45% unwind", 45, 2700, wizSceneId = 16, category = SceneCategory.RELAX),
+    WIND_DOWN("winddown", "Wind Down", "22% warm", 22, 2200, wizSceneId = 14, category = SceneCategory.RELAX),
     BEDTIME("bedtime", "Bedtime", "Sleep fade", 12, 2100, wizSceneId = 10, category = SceneCategory.RELAX),
-    DEEP_RED("deepred", "Deep Red", "10% · Midnight", 10, 2100, rgb = Triple(255, 28, 12), category = SceneCategory.RELAX),
+    DEEP_RED("deepred", "Deep Red", "10% midnight", 10, 2100, rgb = Triple(255, 28, 12), category = SceneCategory.RELAX),
 
     // Vibe & Entertainment
-    GAMING("gaming", "Gaming", "32% · Bias", 32, 3000, rgb = Triple(90, 70, 255), category = SceneCategory.VIBE),
-    SPA("spa", "Spa", "40% · Calm", 40, 3200, wizSceneId = 7, isDynamic = true, category = SceneCategory.VIBE),
-    TOKYO("tokyo", "Tokyo", "45% · Neon", 45, 3000, rgb = Triple(185, 65, 255), category = SceneCategory.VIBE),
-    CANDLELIGHT("candlelight", "Candlelight", "30% · Flicker", 30, 2100, wizSceneId = 29, isDynamic = true, category = SceneCategory.VIBE),
-    FIREPLACE("fireplace", "Fireplace", "42% · Ember", 42, 2200, wizSceneId = 5, isDynamic = true, category = SceneCategory.VIBE),
-    PARTY("party", "Party", "85% · Dynamic", 85, 4000, wizSceneId = 4, isDynamic = true, category = SceneCategory.VIBE),
-    SUNSET("sunset", "Sunset", "55% · Glow", 55, 2300, wizSceneId = 3, isDynamic = true, category = SceneCategory.VIBE),
-    OCEAN("ocean", "Ocean", "50% · Drift", 50, 5200, wizSceneId = 1, isDynamic = true, category = SceneCategory.VIBE);
+    GAMING("gaming", "Gaming", "32% bias", 32, 3000, rgb = Triple(90, 70, 255), category = SceneCategory.VIBE),
+    SPA("spa", "Spa", "40% calm", 40, 3200, wizSceneId = 7, isDynamic = true, category = SceneCategory.VIBE),
+    TOKYO("tokyo", "Tokyo", "45% neon", 45, 3000, rgb = Triple(185, 65, 255), category = SceneCategory.VIBE),
+    CANDLELIGHT("candlelight", "Candlelight", "30% flicker", 30, 2100, wizSceneId = 29, isDynamic = true, category = SceneCategory.VIBE),
+    FIREPLACE("fireplace", "Fireplace", "42% ember", 42, 2200, wizSceneId = 5, isDynamic = true, category = SceneCategory.VIBE),
+    PARTY("party", "Party", "85% dynamic", 85, 4000, wizSceneId = 4, isDynamic = true, category = SceneCategory.VIBE),
+    SUNSET("sunset", "Sunset", "55% glow", 55, 2300, wizSceneId = 3, isDynamic = true, category = SceneCategory.VIBE),
+    OCEAN("ocean", "Ocean", "50% drift", 50, 5200, wizSceneId = 1, isDynamic = true, category = SceneCategory.VIBE);
 
     companion object {
         val HomeMoods: List<ScenePreset> = listOf(EVENING, COZY, NIGHT, DAY)
@@ -215,7 +215,7 @@ data class RoutineItem(
         get() = "%02d:%02d".format(hour, minute)
 
     val shortSceneLabel: String
-        get() = "${scene.label} · ${scene.brightness}%"
+        get() = "${scene.label} ${scene.brightness}%"
 
     val repeatLabel: String
         get() = when {
@@ -231,11 +231,11 @@ data class RoutineItem(
     val displaySubtitle: String
         get() {
             val base = if (name.equals(scene.label, ignoreCase = true)) {
-                "${scene.label} · ${scene.brightness}% · ${scene.kelvin} K"
+                "${scene.label}, ${scene.brightness}% at ${scene.kelvin} K"
             } else {
-                "$name · $shortSceneLabel"
+                "$name, $shortSceneLabel"
             }
-            return if (daysOfWeek.isEmpty() || daysOfWeek.size == 7) base else "$base · $repeatLabel"
+            return if (daysOfWeek.isEmpty() || daysOfWeek.size == 7) base else "$base ($repeatLabel)"
         }
 }
 
@@ -277,6 +277,16 @@ data class WidgetPlan(
         return copy(picks = current, movieTouched = nextMovieTouched) to true
     }
 }
+
+data class RoomSummary(
+    val name: String,
+    val devices: List<LightDevice>,
+    val isOn: Boolean,
+    val onCount: Int,
+    val brightness: Int,
+    val kelvin: Int,
+    val rgb: Triple<Int, Int, Int>?,
+)
 
 data class AppSettings(
     val skyTheme: SkyTheme = SkyTheme.DARK,
@@ -322,6 +332,41 @@ data class RoomState(
     val availableRooms: List<String>
         get() = placeDevices.map { it.room.ifBlank { "Bedroom" } }.distinct()
 
+    val roomSummaries: List<RoomSummary>
+        get() {
+            if (placeDevices.isEmpty()) return emptyList()
+            val grouped = linkedMapOf<String, MutableList<LightDevice>>()
+            placeDevices.forEach { d ->
+                val key = d.room.trim().ifBlank { "Bedroom" }
+                val existingKey = grouped.keys.firstOrNull { it.equals(key, ignoreCase = true) } ?: key
+                grouped.getOrPut(existingKey) { mutableListOf() }.add(d)
+            }
+            return grouped.map { (name, list) ->
+                val active = list.filter { it.isOn }
+                val ref = active.firstOrNull() ?: list.first()
+                val avgBrightness = if (active.isNotEmpty()) {
+                    active.map { it.brightness }.average().toInt().coerceIn(1, 100)
+                } else {
+                    ref.brightness.coerceIn(1, 100)
+                }
+                RoomSummary(
+                    name = name,
+                    devices = list,
+                    isOn = active.isNotEmpty(),
+                    onCount = active.size,
+                    brightness = avgBrightness,
+                    kelvin = ref.kelvin,
+                    rgb = ref.rgb,
+                )
+            }
+        }
+
+    val isMultiRoom: Boolean
+        get() = roomSummaries.size >= 2
+
+    val onRoomCount: Int
+        get() = roomSummaries.count { it.isOn }
+
     val roomName: String
         get() = selectedRoom ?: availableRooms.firstOrNull() ?: "Bedroom"
 
@@ -329,7 +374,7 @@ data class RoomState(
         get() = if (selectedRoom == null) {
             placeDevices
         } else {
-            placeDevices.filter { it.room.equals(selectedRoom, ignoreCase = true) }
+            placeDevices.filter { it.room.trim().ifBlank { "Bedroom" }.equals(selectedRoom, ignoreCase = true) }
         }
 
     val targetDevices: List<LightDevice>
@@ -342,17 +387,26 @@ data class RoomState(
     val scopedDevice: LightDevice?
         get() = selectedDeviceId?.let { id -> scopedRoomDevices.firstOrNull { it.id == id } }
 
+    private val referenceScopedDevice: LightDevice?
+        get() = scopedDevice ?: scopedRoomDevices.firstOrNull { it.isOn } ?: scopedRoomDevices.firstOrNull()
+
     val displayPower: Boolean
         get() = scopedDevice?.isOn ?: if (scopedRoomDevices.isEmpty()) power else scopedRoomDevices.any { it.isOn }
 
     val displayBrightness: Int
-        get() = scopedDevice?.brightness ?: brightness
+        get() = referenceScopedDevice?.brightness ?: brightness
 
     val displayKelvin: Int
-        get() = scopedDevice?.kelvin ?: kelvin
+        get() = referenceScopedDevice?.kelvin ?: kelvin
 
     val displayRgb: Triple<Int, Int, Int>?
-        get() = scopedDevice?.rgb ?: activeRgb
+        get() = if (scopedDevice != null) {
+            scopedDevice?.rgb
+        } else if (selectedRoom != null && scopedRoomDevices.isNotEmpty()) {
+            referenceScopedDevice?.rgb
+        } else {
+            referenceScopedDevice?.rgb ?: activeRgb
+        }
 
     val onDeviceCount: Int get() = scopedRoomDevices.count { it.isOn }
 
@@ -478,6 +532,79 @@ data class RoomState(
         }
         return copy(
             power = updated.filter { it.placeId == activePlace.id }.any { it.isOn },
+            devices = updated,
+        )
+    }
+
+    fun setDeviceBrightness(deviceId: String, value: Int): RoomState {
+        val clamped = value.coerceIn(1, 100)
+        val updated = devices.map { d ->
+            if (d.id == deviceId && d.isLight) d.copy(isOn = true, brightness = clamped) else d
+        }
+        return copy(
+            power = updated.filter { it.placeId == activePlace.id }.any { it.isOn },
+            brightness = if (selectedDeviceId == deviceId || devices.size == 1) clamped else brightness,
+            activeScene = null,
+            devices = updated,
+        )
+    }
+
+    fun devicesInRoom(roomName: String): List<LightDevice> =
+        placeDevices.filter { it.room.trim().ifBlank { "Bedroom" }.equals(roomName, ignoreCase = true) }
+
+    fun toggleRoomPower(
+        roomName: String,
+        hourOfDay: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY),
+    ): RoomState {
+        val roomTargets = devicesInRoom(roomName)
+        if (roomTargets.isEmpty()) return this
+        val targetIds = roomTargets.map { it.id }.toSet()
+        val nextOn = roomTargets.none { it.isOn }
+        val updated = if (nextOn && settings.circadianEnabled) {
+            val (cBright, cKelvin) = circadianTarget(hourOfDay)
+            devices.map { d ->
+                if (d.id in targetIds) d.copy(isOn = true, brightness = cBright, kelvin = cKelvin, rgb = null) else d
+            }
+        } else {
+            devices.map { d -> if (d.id in targetIds) d.copy(isOn = nextOn) else d }
+        }
+        return copy(
+            power = updated.filter { it.placeId == activePlace.id }.any { it.isOn },
+            devices = updated,
+        )
+    }
+
+    fun setRoomBrightness(roomName: String, value: Int): RoomState {
+        val roomTargets = devicesInRoom(roomName)
+        if (roomTargets.isEmpty()) return this
+        val clamped = value.coerceIn(1, 100)
+        val targetIds = roomTargets.map { it.id }.toSet()
+        val updated = devices.map { d ->
+            if (d.id in targetIds) d.copy(isOn = true, brightness = clamped) else d
+        }
+        return copy(
+            power = true,
+            brightness = if (selectedRoom == null || selectedRoom.equals(roomName, ignoreCase = true)) clamped else brightness,
+            activeScene = null,
+            devices = updated,
+        )
+    }
+
+    fun setAllRoomsPower(
+        turnOn: Boolean,
+        hourOfDay: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY),
+    ): RoomState {
+        val activePlaceId = activePlace.id
+        val updated = if (turnOn && settings.circadianEnabled) {
+            val (cBright, cKelvin) = circadianTarget(hourOfDay)
+            devices.map { d ->
+                if (d.placeId == activePlaceId) d.copy(isOn = true, brightness = cBright, kelvin = cKelvin, rgb = null) else d
+            }
+        } else {
+            devices.map { d -> if (d.placeId == activePlaceId) d.copy(isOn = turnOn) else d }
+        }
+        return copy(
+            power = turnOn,
             devices = updated,
         )
     }

@@ -1,8 +1,17 @@
 package dev.wick.app.ui.components
 
+import android.graphics.Color as AndroidColor
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,10 +30,14 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -42,6 +55,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -52,11 +66,13 @@ import dev.wick.app.domain.CustomMood
 import dev.wick.app.domain.ScenePreset
 import dev.wick.app.ui.screens.presetPhotoRes
 import dev.wick.app.ui.theme.Feel
+import dev.wick.app.ui.theme.kelvinOrbColors
 import dev.wick.app.ui.theme.rememberFeel
 import dev.wick.app.ui.theme.wickColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /** Picks the most fitting built-in mood photograph for any brightness/Kelvin/RGB combination. */
 fun defaultCoverPresetFor(kelvin: Int, rgb: Triple<Int, Int, Int>?): ScenePreset {
@@ -250,12 +266,40 @@ fun CustomMoodPhotoCard(
  * 1) Zero-permission Android Photo Picker (sanitized, EXIF-stripped 480x320 WebP via MoodCoverStore)
  * 2) Built-in curated mood cover presets with smart Kelvin/RGB auto-selection.
  */
+private val MoodColorSwatches = listOf(
+    Triple(0xFF, 0x6B, 0x4A), // Coral
+    Triple(0xF5, 0x9E, 0x0B), // Amber
+    Triple(0xF4, 0x72, 0xB6), // Rose
+    Triple(0xA7, 0x8B, 0xFA), // Lavender
+    Triple(0x38, 0xBD, 0xF8), // Sky
+    Triple(0x25, 0x63, 0xEB), // Ocean
+    Triple(0x34, 0xD3, 0x99), // Mint
+    Triple(0xFD, 0xBA, 0x74), // Peach
+)
+
+private val MoodHueStops = listOf(
+    Color(0xFFFF3B30),
+    Color(0xFFFFCC00),
+    Color(0xFF34C759),
+    Color(0xFF00C7BE),
+    Color(0xFF007AFF),
+    Color(0xFFAF52DE),
+    Color(0xFFFF3B30),
+)
+
 @Composable
 fun SaveCustomMoodSheet(
     brightness: Int,
     kelvin: Int,
     rgb: Triple<Int, Int, Int>?,
-    onSave: (name: String, coverPresetId: String?, coverImageFile: String?) -> Unit,
+    onSave: (
+        name: String,
+        brightness: Int,
+        kelvin: Int,
+        rgb: Triple<Int, Int, Int>?,
+        coverPresetId: String?,
+        coverImageFile: String?,
+    ) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val c = wickColors
@@ -264,6 +308,16 @@ fun SaveCustomMoodSheet(
     val scope = rememberCoroutineScope()
 
     var moodName by remember { mutableStateOf("") }
+    var draftBrightness by remember { mutableIntStateOf(brightness.coerceIn(1, 100)) }
+    var draftKelvin by remember { mutableIntStateOf(kelvin.coerceIn(2000, 6500)) }
+    var isColorMode by remember { mutableStateOf(rgb != null) }
+    var draftRgb by remember { mutableStateOf(rgb ?: Triple(0xFF, 0x6B, 0x4A)) }
+    var draftHue by remember {
+        val hsv = FloatArray(3)
+        val init = rgb ?: Triple(0xFF, 0x6B, 0x4A)
+        AndroidColor.RGBToHSV(init.first, init.second, init.third, hsv)
+        mutableFloatStateOf(hsv[0])
+    }
     var selectedPreset by remember { mutableStateOf(defaultCoverPresetFor(kelvin, rgb)) }
     var importedCoverFile by remember { mutableStateOf<String?>(null) }
     var isImporting by remember { mutableStateOf(false) }
@@ -302,30 +356,65 @@ fun SaveCustomMoodSheet(
         }
     }
 
+    val effectiveRgb = if (isColorMode) draftRgb else null
+    val activeAccent = if (isColorMode) {
+        Color(draftRgb.first, draftRgb.second, draftRgb.third)
+    } else {
+        kelvinOrbColors(draftKelvin).first
+    }
     val trimmed = moodName.trim()
-    val previewMood = remember(trimmed, brightness, kelvin, rgb, selectedPreset, importedCoverFile) {
+    val previewMood = remember(trimmed, draftBrightness, draftKelvin, effectiveRgb, selectedPreset, importedCoverFile) {
         CustomMood(
             id = "preview",
             name = trimmed.ifEmpty { "My Custom Mood" },
-            brightness = brightness,
-            kelvin = kelvin,
-            rgb = rgb,
+            brightness = draftBrightness,
+            kelvin = draftKelvin,
+            rgb = effectiveRgb,
             coverPresetId = if (importedCoverFile == null) selectedPreset.id else null,
             coverImageFile = importedCoverFile,
         )
     }
 
     WickBottomSheet(
-        title = "Save custom mood",
-        subtitle = "Pick a cover from your gallery or built-in moods (EXIF & metadata stripped)",
+        title = "Custom mood",
+        subtitle = "Customize brightness, light color, and cover photo",
         onDismiss = onDismiss,
+        footer = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                WickSheetButton(
+                    label = "Cancel",
+                    primary = false,
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                )
+                WickSheetButton(
+                    label = "Save mood",
+                    enabled = trimmed.isNotEmpty() && !isImporting,
+                    onClick = {
+                        savedCommitted = true
+                        onSave(
+                            trimmed,
+                            draftBrightness,
+                            draftKelvin,
+                            effectiveRgb,
+                            if (importedCoverFile == null) selectedPreset.id else null,
+                            importedCoverFile,
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        },
     ) {
         // Live card preview
         CustomMoodPhotoCard(
             mood = previewMood,
             isActive = true,
             onClick = {},
-            height = 104.dp,
+            height = 96.dp,
             modifier = Modifier.fillMaxWidth(),
         )
 
@@ -335,6 +424,217 @@ fun SaveCustomMoodSheet(
             label = "Mood name",
             placeholder = "Late Study",
         )
+
+        // Direct Lighting Customization (White / Color + Brightness + Warmth / Hue)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(if (c.isDark) Color(0xFF171D2D) else c.chip)
+                .border(1.dp, c.chipBorder, RoundedCornerShape(18.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            WickSegmentedBar(
+                options = listOf("White" to false, "Color" to true),
+                selected = isColorMode,
+                onSelect = { isColorMode = it },
+                style = WickSegmentedStyle.SOLID,
+                height = 38.dp,
+                fontSize = 12.5.sp,
+            )
+
+            // Brightness slider
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Brightness",
+                        color = c.inkSoft,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "$draftBrightness%",
+                        color = c.ink,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
+                Slider(
+                    value = draftBrightness.toFloat(),
+                    onValueChange = { v ->
+                        val next = v.roundToInt().coerceIn(1, 100)
+                        if (next / 10 != draftBrightness / 10) feel(Feel.TICK)
+                        draftBrightness = next
+                    },
+                    valueRange = 1f..100f,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = activeAccent,
+                        inactiveTrackColor = c.track,
+                    ),
+                )
+            }
+
+            // Mode-specific warmth or RGB picker
+            AnimatedContent(
+                targetState = isColorMode,
+                transitionSpec = {
+                    val dir = if (targetState) 1 else -1
+                    (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                        slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { dir * (it / 16) }) togetherWith
+                        (fadeOut(tween(120, easing = FastOutSlowInEasing)) +
+                            slideOutHorizontally(tween(150, easing = FastOutSlowInEasing)) { -dir * (it / 22) })
+                },
+                label = "customMoodLightMode",
+            ) { colorMode ->
+                if (!colorMode) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Warmth",
+                                color = c.inkSoft,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "$draftKelvin K",
+                                color = c.ink,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                Color(0xFFEA580C),
+                                                Color(0xFFFDE68A),
+                                                Color(0xFFF8FAFC),
+                                                Color(0xFF93C5FD),
+                                            ),
+                                        ),
+                                    ),
+                            )
+                            Slider(
+                                value = draftKelvin.toFloat(),
+                                onValueChange = { v ->
+                                    val stepped = ((v / 100f).roundToInt() * 100).coerceIn(2000, 6500)
+                                    if (stepped != draftKelvin) feel(Feel.TICK)
+                                    draftKelvin = stepped
+                                },
+                                valueRange = 2000f..6500f,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color.White,
+                                    activeTrackColor = Color.Transparent,
+                                    inactiveTrackColor = Color.Transparent,
+                                ),
+                            )
+                        }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val hexLabel = "#%02X%02X%02X".format(draftRgb.first, draftRgb.second, draftRgb.third)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Color",
+                                color = c.inkSoft,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = hexLabel,
+                                color = c.ink,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            MoodColorSwatches.forEach { swatch ->
+                                val selectedSwatch = draftRgb == swatch
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(swatch.first, swatch.second, swatch.third))
+                                        .border(
+                                            width = if (selectedSwatch) 2.5.dp else 1.dp,
+                                            color = if (selectedSwatch) Color.White else Color(0x40FFFFFF),
+                                            shape = CircleShape,
+                                        )
+                                        .springPressable {
+                                            feel(Feel.TICK)
+                                            draftRgb = swatch
+                                            val hsv = FloatArray(3)
+                                            AndroidColor.RGBToHSV(swatch.first, swatch.second, swatch.third, hsv)
+                                            draftHue = hsv[0]
+                                        },
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.horizontalGradient(MoodHueStops)),
+                            )
+                            Slider(
+                                value = draftHue,
+                                onValueChange = { h ->
+                                    draftHue = h
+                                    val argb = AndroidColor.HSVToColor(floatArrayOf(h, 0.85f, 1f))
+                                    draftRgb = Triple(
+                                        AndroidColor.red(argb),
+                                        AndroidColor.green(argb),
+                                        AndroidColor.blue(argb),
+                                    )
+                                },
+                                valueRange = 0f..360f,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color.White,
+                                    activeTrackColor = Color.Transparent,
+                                    inactiveTrackColor = Color.Transparent,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
         // Cover picker strip: + Gallery photo + 16 curated covers
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -463,33 +763,6 @@ fun SaveCustomMoodSheet(
                     }
                 }
             }
-        }
-
-        Spacer(Modifier.height(2.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            WickSheetButton(
-                label = "Cancel",
-                primary = false,
-                onClick = onDismiss,
-                modifier = Modifier.weight(1f),
-            )
-            WickSheetButton(
-                label = "Save mood",
-                enabled = trimmed.isNotEmpty() && !isImporting,
-                onClick = {
-                    savedCommitted = true
-                    onSave(
-                        trimmed,
-                        if (importedCoverFile == null) selectedPreset.id else null,
-                        importedCoverFile,
-                    )
-                },
-                modifier = Modifier.weight(1f),
-            )
         }
     }
 }

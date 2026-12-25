@@ -35,17 +35,17 @@ import dev.wick.app.domain.LampForm
 import dev.wick.app.domain.LightDevice
 import dev.wick.app.domain.ProtocolKind
 import dev.wick.app.domain.RoomState
-import dev.wick.app.ui.components.ExpressiveBentoTile
+import dev.wick.app.ui.components.DeviceDimmerCard
 import dev.wick.app.ui.components.GlassCircleButton
 import dev.wick.app.ui.components.PrimaryActionPill
 import dev.wick.app.ui.components.SemanticSwitch
-import dev.wick.app.ui.components.SingleLampHeroCard
 import dev.wick.app.ui.components.WickBottomSheet
 import dev.wick.app.ui.components.WickChoiceRow
 import dev.wick.app.ui.components.WickGlyph
 import dev.wick.app.ui.components.WickIcon
 import dev.wick.app.ui.components.WickSheetButton
 import dev.wick.app.ui.components.WickTextField
+import dev.wick.app.ui.components.roomVisualFor
 import dev.wick.app.ui.components.springPressable
 import dev.wick.app.ui.theme.wickColors
 import java.util.UUID
@@ -54,6 +54,8 @@ import java.util.UUID
 fun DevicesScreen(
     state: RoomState,
     onToggleDevice: (String) -> Unit,
+    onToggleRoomPower: (String) -> Unit = {},
+    onScrubDeviceBrightness: (String, Int) -> Unit = { _, _ -> },
     onScanNearby: () -> Unit,
     onToggleAwayRelay: () -> Unit,
     onAddDevice: (LightDevice) -> Unit,
@@ -111,56 +113,67 @@ fun DevicesScreen(
                         fontSize = 12.5.sp,
                     )
                 }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    placeDevices.chunked(2).forEach { pair ->
-                        if (pair.size == 1) {
-                            val device = pair.first()
-                            val isCeiling = device.form == LampForm.CEILING_DOWNLIGHT
-                            SingleLampHeroCard(
-                                tone = if (isCeiling) c.jade else c.peach,
-                                glyph = if (isCeiling) WickGlyph.DOWNLIGHT else WickGlyph.LAMP,
-                                title = device.name,
-                                subtitle = if (!device.isLight) {
-                                    "${device.brand} · ${device.room} · ${if (device.isOn) "On" else "Off"}"
-                                } else if (device.isOn) {
-                                    "${device.brand} · ${device.room} · ${device.brightness}%"
-                                } else {
-                                    "${device.brand} · ${device.room} · Off"
-                                },
-                                isOn = device.isOn,
-                                onToggle = { onToggleDevice(device.id) },
-                                minHeight = 100.dp,
-                            )
-                        } else {
+            } else if (state.isMultiRoom) {
+                // Grouped by Room using unified modern smoked-glass DeviceDimmerCards
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    state.roomSummaries.forEachIndexed { roomIdx, room ->
+                        val (roomGlyph, _) = roomVisualFor(room.name, roomIdx)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                pair.forEach { device ->
-                                    val isCeiling = device.form == LampForm.CEILING_DOWNLIGHT
-                                    ExpressiveBentoTile(
-                                        tone = if (isCeiling) c.jade else c.peach,
-                                        glyph = if (isCeiling) WickGlyph.DOWNLIGHT else WickGlyph.LAMP,
-                                        title = device.name,
-                                        subtitle = "${device.brand} · ${device.room}",
-                                        isActive = device.isOn,
-                                        dimWhenInactive = true,
-                                        minHeight = 124.dp,
-                                        onClick = { onToggleDevice(device.id) },
-                                        modifier = Modifier.weight(1f),
-                                        trailingIndicator = {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(8.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (device.isOn) c.mint else Color(0xFF64748B)),
-                                            )
-                                        },
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                ) {
+                                    WickIcon(
+                                        glyph = roomGlyph,
+                                        tint = if (room.isOn) c.amber.accent else c.inkMuted,
+                                        size = 15.dp,
+                                    )
+                                    Text(
+                                        text = room.name.uppercase(),
+                                        color = c.inkMuted,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 0.9.sp,
                                     )
                                 }
+                                Text(
+                                    text = if (room.isOn) "Turn off" else "Turn on",
+                                    color = if (room.isOn) c.amber.accent else c.inkMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .springPressable { onToggleRoomPower(room.name) }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                            room.devices.forEach { device ->
+                                DeviceDimmerCard(
+                                    device = device,
+                                    showRoomInSubtitle = false,
+                                    onTogglePower = { onToggleDevice(device.id) },
+                                    onScrubBrightness = { pct -> onScrubDeviceBrightness(device.id, pct) },
+                                )
                             }
                         }
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    placeDevices.forEach { device ->
+                        DeviceDimmerCard(
+                            device = device,
+                            showRoomInSubtitle = true,
+                            onTogglePower = { onToggleDevice(device.id) },
+                            onScrubBrightness = { pct -> onScrubDeviceBrightness(device.id, pct) },
+                        )
                     }
                 }
             }
@@ -322,6 +335,45 @@ private fun AddDeviceDialog(
         title = "Add device",
         subtitle = "Connect directly over local Wi-Fi",
         onDismiss = onDismiss,
+        footer = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                WickSheetButton(
+                    label = "Cancel",
+                    primary = false,
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                )
+                WickSheetButton(
+                    label = "Add device",
+                    onClick = {
+                        val capability = if (selectedForm == LampForm.SMART_PLUG) {
+                            DeviceCapability.SMART_PLUG
+                        } else {
+                            DeviceCapability.LIGHT_RGBTW
+                        }
+                        onAdd(
+                            LightDevice(
+                                id = UUID.randomUUID().toString(),
+                                name = name.ifBlank { "Light" },
+                                room = room.trim().ifBlank { "Bedroom" },
+                                brand = if (isBardi) "Bardi" else "WiZ",
+                                protocol = if (isBardi) ProtocolKind.BARDI_TUYA_TCP else ProtocolKind.WIZ_UDP,
+                                form = selectedForm,
+                                ipAddress = ip.trim(),
+                                placeId = activePlaceId,
+                                capability = capability,
+                                tuyaDeviceId = tuyaId.trim(),
+                                tuyaLocalKey = tuyaKey.trim(),
+                            ),
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        },
     ) {
         Text("Protocol", color = c.inkSoft, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         WickChoiceRow(
@@ -341,43 +393,6 @@ private fun AddDeviceDialog(
         if (isBardi) {
             WickTextField(value = tuyaId, onValueChange = { tuyaId = it }, label = "Tuya Device ID")
             WickTextField(value = tuyaKey, onValueChange = { tuyaKey = it }, label = "Tuya localKey (16 chars)")
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            WickSheetButton(
-                label = "Cancel",
-                primary = false,
-                onClick = onDismiss,
-                modifier = Modifier.weight(1f),
-            )
-            WickSheetButton(
-                label = "Add device",
-                onClick = {
-                    val capability = if (selectedForm == LampForm.SMART_PLUG) {
-                        DeviceCapability.SMART_PLUG
-                    } else {
-                        DeviceCapability.LIGHT_RGBTW
-                    }
-                    onAdd(
-                        LightDevice(
-                            id = UUID.randomUUID().toString(),
-                            name = name.ifBlank { "Light" },
-                            room = room.trim().ifBlank { "Bedroom" },
-                            brand = if (isBardi) "Bardi" else "WiZ",
-                            protocol = if (isBardi) ProtocolKind.BARDI_TUYA_TCP else ProtocolKind.WIZ_UDP,
-                            form = selectedForm,
-                            ipAddress = ip.trim(),
-                            placeId = activePlaceId,
-                            capability = capability,
-                            tuyaDeviceId = tuyaId.trim(),
-                            tuyaLocalKey = tuyaKey.trim(),
-                        ),
-                    )
-                },
-                modifier = Modifier.weight(1f),
-            )
         }
     }
 }
@@ -421,11 +436,38 @@ private fun LocalKeysDialog(
     WickBottomSheet(
         title = "Device settings",
         subtitle = if (selected.protocol == ProtocolKind.WIZ_UDP) {
-            "WiZ Local UDP 38899 · no key needed"
+            "WiZ Local UDP 38899 (no key needed)"
         } else {
             "Bardi / Tuya Local TCP 6668 (v${selected.tuyaVersion})"
         },
         onDismiss = onDismiss,
+        footer = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                WickSheetButton(
+                    label = "Remove",
+                    destructive = true,
+                    onClick = { onRemove(selected.id) },
+                    modifier = Modifier.weight(1f),
+                )
+                WickSheetButton(
+                    label = "Save",
+                    onClick = {
+                        onSave(
+                            selected.id,
+                            ip,
+                            tuyaId,
+                            tuyaKey,
+                            room.trim().ifBlank { "Bedroom" },
+                            name.trim().ifBlank { selected.name },
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        },
     ) {
         if (devices.size > 1) {
             WickChoiceRow(
@@ -440,31 +482,6 @@ private fun LocalKeysDialog(
         if (selected.protocol == ProtocolKind.BARDI_TUYA_TCP) {
             WickTextField(value = tuyaId, onValueChange = { tuyaId = it }, label = "Tuya Device ID")
             WickTextField(value = tuyaKey, onValueChange = { tuyaKey = it }, label = "Tuya localKey")
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            WickSheetButton(
-                label = "Remove",
-                destructive = true,
-                onClick = { onRemove(selected.id) },
-                modifier = Modifier.weight(1f),
-            )
-            WickSheetButton(
-                label = "Save",
-                onClick = {
-                    onSave(
-                        selected.id,
-                        ip,
-                        tuyaId,
-                        tuyaKey,
-                        room.trim().ifBlank { "Bedroom" },
-                        name.trim().ifBlank { selected.name },
-                    )
-                },
-                modifier = Modifier.weight(1f),
-            )
         }
     }
 }

@@ -55,6 +55,8 @@ import dev.wick.app.ui.components.SemanticSwitch
 import dev.wick.app.ui.components.WickBottomSheet
 import dev.wick.app.ui.components.WickGlyph
 import dev.wick.app.ui.components.WickIcon
+import dev.wick.app.ui.components.WickSegmentedBar
+import dev.wick.app.ui.components.WickSegmentedStyle
 import dev.wick.app.ui.components.WickSheetButton
 import dev.wick.app.ui.components.WickTextField
 import dev.wick.app.ui.components.springPressable
@@ -213,48 +215,14 @@ fun SettingsScreen(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                     )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(CircleShape)
-                            .background(c.chip)
-                            .border(1.dp, c.chipBorder, CircleShape)
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        MotionPreset.entries.forEach { preset ->
-                            val active = state.settings.motionPreset == preset
-                            val pillBg by animateColorAsState(
-                                if (active) c.actionBg else Color.Transparent,
-                                tween(180),
-                                label = "motionBg_${preset.name}",
-                            )
-                            val pillFg by animateColorAsState(
-                                if (active) c.actionInk else c.inkSoft,
-                                tween(180),
-                                label = "motionFg_${preset.name}",
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(34.dp)
-                                    .clip(CircleShape)
-                                    .background(pillBg)
-                                    .springPressable {
-                                        feel(Feel.TICK)
-                                        onSelectMotion(preset)
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = preset.label,
-                                    color = pillFg,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
-                    }
+                    WickSegmentedBar(
+                        options = MotionPreset.entries.map { it.label to it },
+                        selected = state.settings.motionPreset,
+                        onSelect = onSelectMotion,
+                        style = WickSegmentedStyle.SOLID,
+                        height = 40.dp,
+                        fontSize = 12.5.sp,
+                    )
                 }
                 SettingsHairline()
                 SettingsToggleItem(
@@ -287,7 +255,7 @@ fun SettingsScreen(
                     iconTint = if (batteryUnrestricted) c.jade.accent else c.amber.accent,
                     title = "Background reliability",
                     subtitle = if (batteryUnrestricted) {
-                        "Unrestricted · widgets stay instant"
+                        "Unrestricted, widgets stay instant"
                     } else {
                         "Allow unrestricted battery so widgets never stall"
                     },
@@ -315,7 +283,7 @@ fun SettingsScreen(
                     glyph = WickGlyph.REFRESH,
                     iconTint = c.sky.accent,
                     title = "Sync lamps on Wi-Fi",
-                    subtitle = "Last synced · ${state.lastSyncedLabel}",
+                    subtitle = "Last synced ${state.lastSyncedLabel}",
                     onClick = onRetryConnection,
                 )
             }
@@ -337,7 +305,7 @@ fun SettingsScreen(
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    text = "Open-source · MIT License · Local Wi-Fi first",
+                    text = "Open-source MIT, local Wi-Fi first",
                     color = c.inkMuted,
                     fontSize = 11.5.sp,
                 )

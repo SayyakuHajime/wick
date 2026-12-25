@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Wicklux</string>
-    <string name="widget_strip_4x1">Wicklux · Strip (4×1)</string>
-    <string name="widget_compact_2x2">Wicklux · Compact (2×2)</string>
-    <string name="widget_command_4x2">Wicklux · Command Bar (4×2)</string>
-    <string name="widget_deck_4x4">Wicklux · Room Deck (4×4)</string>
-    <string name="widget_desc_4x1">Power + Dimmer and Brighter strip</string>
-    <string name="widget_desc_2x2">Compact 4-shortcut lighting tile</string>
-    <string name="widget_desc_4x2">Scenes paired with Dimmer and Brighter</string>
-    <string name="widget_desc_4x4">Full room deck with 6 actions and lamp status</string>
+    <string name="widget_strip_4x1">Quick Strip</string>
+    <string name="widget_compact_2x2">Compact</string>
+    <string name="widget_command_4x2">Command Bar</string>
+    <string name="widget_deck_4x4">Room Deck</string>
+    <string name="widget_desc_4x1">Power and brightness controls</string>
+    <string name="widget_desc_2x2">Room power with 2 photo moods</string>
+    <string name="widget_desc_4x2">Room control with 4 photo moods</string>
+    <string name="widget_desc_4x4">Full room deck with 8 photo moods</string>
 </resources>

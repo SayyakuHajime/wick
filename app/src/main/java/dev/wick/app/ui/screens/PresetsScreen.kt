@@ -65,6 +65,8 @@ import dev.wick.app.ui.components.GlassCircleButton
 import dev.wick.app.ui.components.SaveCustomMoodSheet
 import dev.wick.app.ui.components.WickGlyph
 import dev.wick.app.ui.components.WickIcon
+import dev.wick.app.ui.components.WickSegmentedBar
+import dev.wick.app.ui.components.WickSegmentedStyle
 import dev.wick.app.ui.components.springPressable
 import dev.wick.app.ui.theme.Feel
 import dev.wick.app.ui.theme.LocalMotionPreset
@@ -79,7 +81,7 @@ fun PresetsScreen(
     onTogglePower: () -> Unit,
     onSelectScene: (ScenePreset) -> Unit,
     onSpeedChange: (Int) -> Unit,
-    onSaveCustomMood: (String, String?, String?) -> Unit,
+    onSaveCustomMood: (String, Int, Int, Triple<Int, Int, Int>?, String?, String?) -> Unit,
     onApplyCustomMood: (CustomMood) -> Unit,
     onRemoveCustomMood: (String) -> Unit,
 ) {
@@ -89,10 +91,10 @@ fun PresetsScreen(
     var showSaveDialog by remember { mutableStateOf(false) }
 
     val activeLabel = when {
-        !state.displayPower -> "${state.roomName} · Off"
-        state.activeScene != null -> "${state.roomName} · ${state.activeScene.label}"
-        state.displayRgb != null -> "${state.roomName} · Color · ${state.displayBrightness}%"
-        else -> "${state.roomName} · ${state.displayKelvin} K · ${state.displayBrightness}%"
+        !state.displayPower -> "${state.roomName} is off"
+        state.activeScene != null -> "${state.roomName}, ${state.activeScene.label}"
+        state.displayRgb != null -> "${state.roomName}, Color ${state.displayBrightness}%"
+        else -> "${state.roomName}, ${state.displayKelvin} K at ${state.displayBrightness}%"
     }
 
     LazyColumn(
@@ -138,75 +140,21 @@ fun PresetsScreen(
             }
         }
 
-        // Smooth Segmented Category Filter Track: All · Daily · Relax · Vibe
+        // Direct-drag Segmented Category Filter Track: All · Daily · Relax · Vibe
         item {
-            val motion = LocalMotionPreset.current
-            val filters: List<Pair<SceneCategory?, String>> = listOf(
-                null to "All",
-                SceneCategory.DAILY to "Daily",
-                SceneCategory.RELAX to "Relax",
-                SceneCategory.VIBE to "Vibe",
+            val filters: List<Pair<String, SceneCategory?>> = listOf(
+                "All" to null,
+                "Daily" to SceneCategory.DAILY,
+                "Relax" to SceneCategory.RELAX,
+                "Vibe" to SceneCategory.VIBE,
             )
-            val selectedIdx = filters.indexOfFirst { it.first == selectedFilter }.coerceAtLeast(0)
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(42.dp)
-                    .clip(CircleShape)
-                    .background(c.chip)
-                    .border(1.dp, c.chipBorder, CircleShape)
-                    .padding(3.dp),
-            ) {
-                val segWidth = maxWidth / filters.size
-                val animatedIdx by animateFloatAsState(
-                    targetValue = selectedIdx.toFloat(),
-                    animationSpec = WickMotion.morph(motion),
-                    label = "presetSegIdx",
-                )
-                Box(
-                    modifier = Modifier
-                        .offset(x = segWidth * animatedIdx)
-                        .width(segWidth)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(c.amber.container)
-                        .border(1.dp, c.amber.accent, CircleShape),
-                )
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    filters.forEach { (cat, label) ->
-                        val active = selectedFilter == cat
-                        val textColor by animateColorAsState(
-                            targetValue = if (active) c.amber.accent else c.inkSoft,
-                            animationSpec = tween(180, easing = FastOutSlowInEasing),
-                            label = "presetCatInk_$label",
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .springPressable {
-                                    if (selectedFilter != cat) {
-                                        feel(Feel.TICK)
-                                        selectedFilter = cat
-                                    }
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = label,
-                                color = textColor,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-            }
+            WickSegmentedBar(
+                options = filters,
+                selected = selectedFilter,
+                onSelect = { selectedFilter = it },
+                style = WickSegmentedStyle.AMBER,
+                height = 42.dp,
+            )
         }
 
         // Dynamic Speed Card (shown when a dynamic preset like Fireplace or Party is active)
@@ -228,7 +176,7 @@ fun PresetsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Animation speed · ${state.activeScene?.label.orEmpty()}",
+                            text = "${state.activeScene?.label.orEmpty()} speed",
                             color = c.inkSoft,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -426,8 +374,8 @@ fun PresetsScreen(
             brightness = state.displayBrightness,
             kelvin = state.displayKelvin,
             rgb = state.displayRgb,
-            onSave = { name, coverPresetId, coverImageFile ->
-                onSaveCustomMood(name, coverPresetId, coverImageFile)
+            onSave = { name, moodBrightness, moodKelvin, moodRgb, coverPresetId, coverImageFile ->
+                onSaveCustomMood(name, moodBrightness, moodKelvin, moodRgb, coverPresetId, coverImageFile)
                 showSaveDialog = false
             },
             onDismiss = { showSaveDialog = false },

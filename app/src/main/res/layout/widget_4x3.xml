@@ -84,7 +84,7 @@
                             android:ellipsize="end"
                             android:includeFontPadding="false"
                             android:maxLines="1"
-                            android:text="Bedroom · 3000 K"
+                            android:text="Bedroom, 3000 K"
                             android:textColor="#94A3B8"
                             android:textSize="12sp" />
                     </LinearLayout>
@@ -284,7 +284,7 @@
                         android:shadowDx="0"
                         android:shadowDy="1"
                         android:shadowRadius="2"
-                        android:text="36% · Soft"
+                        android:text="36% soft"
                         android:textColor="#C4D0E2"
                         android:textSize="10.5sp" />
                 </LinearLayout>
@@ -451,7 +451,7 @@
                         android:shadowDx="0"
                         android:shadowDy="1"
                         android:shadowRadius="2"
-                        android:text="100% · Clean"
+                        android:text="100% clean"
                         android:textColor="#C4D0E2"
                         android:textSize="10.5sp" />
                 </LinearLayout>
@@ -539,7 +539,7 @@
                         android:shadowDx="0"
                         android:shadowDy="1"
                         android:shadowRadius="2"
-                        android:text="90% · Study"
+                        android:text="90% study"
                         android:textColor="#C4D0E2"
                         android:textSize="10.5sp" />
                 </LinearLayout>
@@ -618,7 +618,7 @@
                         android:shadowDx="0"
                         android:shadowDy="1"
                         android:shadowRadius="2"
-                        android:text="64% · Warm"
+                        android:text="64% warm"
                         android:textColor="#C4D0E2"
                         android:textSize="10.5sp" />
                 </LinearLayout>

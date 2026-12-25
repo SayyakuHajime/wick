@@ -25,12 +25,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -44,9 +45,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -122,6 +125,15 @@ fun WickRoot(repository: WickRepository) {
         childRoute = ChildRoute.NONE
     }
 
+    BackHandler(
+        enabled = childRoute == ChildRoute.NONE &&
+            selectedTab == 0 &&
+            state.isMultiRoom &&
+            state.selectedRoom != null,
+    ) {
+        repository.selectRoom(null)
+    }
+
     val ambientColor = state.displayRgb?.let { (r, g, b) -> Color(r, g, b) }
         ?: kelvinOrbColors(state.displayKelvin).first
     val backdropState = rememberLiquidBackdropState()
@@ -140,69 +152,6 @@ fun WickRoot(repository: WickRepository) {
                     .fillMaxSize()
                     .statusBarsPadding(),
             ) {
-            // Non-blocking Offline / VPN Recovery Banner (if LAN unreachable)
-            AnimatedVisibility(
-                visible = state.isOffline,
-                enter = fadeIn() + slideInVertically { -it / 2 },
-                exit = fadeOut() + slideOutVertically { -it / 2 },
-            ) {
-                val bannerTone = if (state.isVpnActive) c.amber else c.tomatoTone
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 8.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(bannerTone.container)
-                        .border(1.dp, bannerTone.border, RoundedCornerShape(18.dp))
-                        .springPressable {
-                            if (state.isVpnActive) {
-                                showVpnHelpSheet = true
-                            } else {
-                                repository.retryConnection()
-                            }
-                        }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        WickIcon(glyph = WickGlyph.WIFI_OFF, tint = bannerTone.accent, size = 18.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = if (state.isVpnActive) {
-                                    "VPN is blocking local Wi-Fi"
-                                } else {
-                                    "Offline on local Wi-Fi · Tap to retry"
-                                },
-                                color = c.ink,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            if (state.isVpnActive) {
-                                Text(
-                                    text = "Tap for quick fix · Enable LAN in your VPN app",
-                                    color = c.inkSoft,
-                                    fontSize = 11.5.sp,
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .springPressable { repository.retryConnection() }
-                            .padding(6.dp),
-                    ) {
-                        WickIcon(glyph = WickGlyph.REFRESH, tint = bannerTone.accent, size = 16.dp)
-                    }
-                }
-            }
-
             // Screen Stage
             val routeKey = if (childRoute != ChildRoute.NONE) "child_$childRoute" else "tab_$selectedTab"
             AnimatedContent(
@@ -241,14 +190,15 @@ fun WickRoot(repository: WickRepository) {
                         onBrightnessChange = { repository.setBrightness(it) },
                         onKelvinChange = { repository.setKelvin(it) },
                         onToggleDevice = { repository.toggleDevice(it) },
+                        onScrubDeviceBrightness = { id, pct -> repository.setDeviceBrightness(id, pct) },
                         onSelectDeviceScope = { repository.selectDeviceScope(it) },
                         onRgbChange = { r, g, b -> repository.applyRgb(r, g, b) },
                         onSelectScene = { repository.applyScene(it) },
                         onSpeedChange = { repository.setDynamicSpeed(it) },
                         onStartSleepTimer = { repository.startSleepTimer(it) },
                         onCancelSleepTimer = { repository.cancelSleepTimer() },
-                        onSaveCustomMood = { name, presetId, coverFile ->
-                            repository.saveCurrentAsCustomMood(name, presetId, coverFile)
+                        onSaveCustomMood = { name, b, k, rgb, presetId, coverFile ->
+                            repository.saveCurrentAsCustomMood(name, b, k, rgb, presetId, coverFile)
                         },
                         onApplyCustomMood = { repository.applyCustomMood(it) },
                     )
@@ -270,8 +220,8 @@ fun WickRoot(repository: WickRepository) {
                         onTogglePower = { repository.toggleMasterPower() },
                         onSelectScene = { repository.applyScene(it) },
                         onSpeedChange = { repository.setDynamicSpeed(it) },
-                        onSaveCustomMood = { name, presetId, coverFile ->
-                            repository.saveCurrentAsCustomMood(name, presetId, coverFile)
+                        onSaveCustomMood = { name, b, k, rgb, presetId, coverFile ->
+                            repository.saveCurrentAsCustomMood(name, b, k, rgb, presetId, coverFile)
                         },
                         onApplyCustomMood = { repository.applyCustomMood(it) },
                         onRemoveCustomMood = { repository.removeCustomMood(it) },
@@ -286,6 +236,8 @@ fun WickRoot(repository: WickRepository) {
                     "tab_3" -> DevicesScreen(
                         state = state,
                         onToggleDevice = { repository.toggleDevice(it) },
+                        onToggleRoomPower = { repository.toggleRoomPower(it) },
+                        onScrubDeviceBrightness = { id, pct -> repository.setDeviceBrightness(id, pct) },
                         onScanNearby = { repository.scanNearbyLights() },
                         onToggleAwayRelay = { repository.toggleAwayRelay() },
                         onAddDevice = { repository.addDevice(it) },
@@ -309,6 +261,9 @@ fun WickRoot(repository: WickRepository) {
                         onRenamePlace = { id, name -> repository.renamePlace(id, name) },
                         onSelectRoom = { repository.selectRoom(it) },
                         onSelectDeviceScope = { repository.selectDeviceScope(it) },
+                        onToggleRoomPower = { repository.toggleRoomPower(it) },
+                        onScrubRoomBrightness = { room, pct -> repository.setRoomBrightness(room, pct) },
+                        onSetAllRoomsPower = { repository.setAllRoomsPower(it) },
                         onCancelSleepTimer = { repository.cancelSleepTimer() },
                         onApplyCustomMood = { repository.applyCustomMood(it) },
                         onRemoveCustomMood = { repository.removeCustomMood(it) },
@@ -319,7 +274,9 @@ fun WickRoot(repository: WickRepository) {
         }
 
         CompositionLocalProvider(LocalLiquidBackdrop provides backdropState) {
-            // Animated Feedback Toast Pill
+            val dockOffset = if (childRoute == ChildRoute.NONE) 82.dp else 16.dp
+
+            // Animated Feedback Toast Pill (stacks cleanly above offline capsule when both are visible)
             AnimatedVisibility(
                 visible = toastMessage != null,
                 enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
@@ -327,7 +284,7 @@ fun WickRoot(repository: WickRepository) {
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = if (childRoute == ChildRoute.NONE) 92.dp else 24.dp),
+                    .padding(bottom = dockOffset + if (state.isOffline) 58.dp else 10.dp),
             ) {
                 val msg = toastMessage.orEmpty()
                 Text(
@@ -336,10 +293,95 @@ fun WickRoot(repository: WickRepository) {
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
+                        .shadow(12.dp, CircleShape, clip = false)
                         .clip(CircleShape)
                         .background(c.actionBg)
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 )
+            }
+
+            // Floating Bottom Offline / VPN Capsule (overlay above dock, zero page layout shift)
+            AnimatedVisibility(
+                visible = state.isOffline,
+                enter = fadeIn(tween(200)) + slideInVertically(tween(220)) { it / 2 },
+                exit = fadeOut(tween(160)) + slideOutVertically(tween(180)) { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(start = 18.dp, end = 18.dp, bottom = dockOffset),
+            ) {
+                val bannerTone = if (state.isVpnActive) c.amber else c.tomatoTone
+                val capsuleBg = when {
+                    c.isDark && state.isVpnActive -> Color(0xF01C170F)
+                    c.isDark -> Color(0xF01A1318)
+                    state.isVpnActive -> Color(0xF5FFFBEB)
+                    else -> Color(0xF5FFF5F5)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .shadow(16.dp, CircleShape, clip = false)
+                        .clip(CircleShape)
+                        .background(capsuleBg)
+                        .border(1.dp, bannerTone.border, CircleShape)
+                        .springPressable {
+                            if (state.isVpnActive) {
+                                showVpnHelpSheet = true
+                            } else {
+                                repository.retryConnection()
+                            }
+                        }
+                        .padding(start = 16.dp, end = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(bannerTone.accent),
+                        )
+                        Text(
+                            text = if (state.isVpnActive) "VPN blocking Wi-Fi" else "Offline on Wi-Fi",
+                            color = c.ink,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(CircleShape)
+                            .background(bannerTone.container)
+                            .border(1.dp, bannerTone.border, CircleShape)
+                            .springPressable {
+                                if (state.isVpnActive) {
+                                    showVpnHelpSheet = true
+                                } else {
+                                    repository.retryConnection()
+                                }
+                            }
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (state.isVpnActive) "Fix" else "Retry",
+                            color = bannerTone.accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
 
             // Floating Liquid Glass Bottom Dock (top-level tabs only — live AGSL refraction over backdrop)

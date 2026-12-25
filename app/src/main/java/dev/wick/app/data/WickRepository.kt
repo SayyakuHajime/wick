@@ -110,22 +110,24 @@ class WickRepository(private val context: Context) {
 
     fun saveCurrentAsCustomMood(
         name: String,
+        brightness: Int = _state.value.displayBrightness,
+        kelvin: Int = _state.value.displayKelvin,
+        rgb: Triple<Int, Int, Int>? = _state.value.displayRgb,
         coverPresetId: String? = null,
         coverImageFile: String? = null,
     ) {
         val clean = name.trim().ifBlank { return }
         val safeCoverFile = coverImageFile?.takeIf { MoodCoverStore.isValidCoverFileName(it) }
-        val s = _state.value
         val mood = CustomMood(
             name = clean,
-            brightness = s.displayBrightness,
-            kelvin = s.displayKelvin,
-            rgb = s.displayRgb,
+            brightness = brightness.coerceIn(1, 100),
+            kelvin = kelvin.coerceIn(2000, 6500),
+            rgb = rgb,
             coverPresetId = if (safeCoverFile == null) coverPresetId else null,
             coverImageFile = safeCoverFile,
         )
         mutate { it.copy(customMoods = it.customMoods + mood) }
-        emitBanner("Saved mood · $clean")
+        emitBanner("Saved mood \"$clean\"")
     }
 
     fun applyCustomMood(mood: CustomMood) {
@@ -304,6 +306,62 @@ class WickRepository(private val context: Context) {
         }
     }
 
+    fun setDeviceBrightness(deviceId: String, value: Int) {
+        val next = mutate(coalescePersistence = true) { it.setDeviceBrightness(deviceId, value) }
+        val target = next.devices.firstOrNull { it.id == deviceId } ?: return
+        if (!target.isLight) return
+        dispatchScrubTargets(
+            listOf(target),
+            LightCommand(
+                power = true,
+                brightness = target.brightness,
+                kelvin = if (target.rgb == null) target.kelvin else null,
+                rgb = target.rgb,
+            ),
+        )
+    }
+
+    fun toggleRoomPower(roomName: String) {
+        val next = mutate { it.toggleRoomPower(roomName) }
+        val targets = next.devicesInRoom(roomName)
+        val ref = targets.firstOrNull() ?: return
+        val cmd = LightCommand(
+            power = targets.any { it.isOn },
+            brightness = ref.brightness,
+            kelvin = if (ref.rgb == null) ref.kelvin else null,
+            rgb = ref.rgb,
+        )
+        dispatchTargets(targets, cmd)
+    }
+
+    fun setRoomBrightness(roomName: String, value: Int) {
+        val next = mutate(coalescePersistence = true) { it.setRoomBrightness(roomName, value) }
+        val targets = next.devicesInRoom(roomName)
+        val ref = targets.firstOrNull() ?: return
+        dispatchScrubTargets(
+            targets,
+            LightCommand(
+                power = true,
+                brightness = ref.brightness,
+                kelvin = if (ref.rgb == null) ref.kelvin else null,
+                rgb = ref.rgb,
+            ),
+        )
+    }
+
+    fun setAllRoomsPower(turnOn: Boolean) {
+        val next = mutate { it.setAllRoomsPower(turnOn) }
+        val targets = next.placeDevices
+        val ref = targets.firstOrNull()
+        val cmd = LightCommand(
+            power = turnOn,
+            brightness = if (turnOn) ref?.brightness ?: next.brightness else null,
+            kelvin = if (turnOn && ref?.rgb == null) ref?.kelvin ?: next.kelvin else null,
+            rgb = if (turnOn) ref?.rgb else null,
+        )
+        dispatchTargets(targets, cmd)
+    }
+
     // ==================== SLEEP FADE TIMER ====================
 
     fun startSleepTimer(minutes: Int) {
@@ -311,7 +369,7 @@ class WickRepository(private val context: Context) {
         val durationMs = minutes.coerceIn(1, 180) * 60_000L
         val endMs = System.currentTimeMillis() + durationMs
         mutate { it.copy(sleepTimerEndEpochMs = endMs) }
-        emitBanner("Sleep timer · fading off in ${minutes}m")
+        emitBanner("Sleep timer fading off in ${minutes}m")
 
         sleepTimerJob = scope.launch {
             val steps = 4
@@ -431,7 +489,7 @@ class WickRepository(private val context: Context) {
             } else {
                 _state.update { it.copy(isScanning = false) }
                 val count = _state.value.placeDevices.size
-                emitBanner("Scan finished · $count saved ${if (count == 1) "light" else "lights"} ready")
+                emitBanner("Scan finished, $count saved ${if (count == 1) "light" else "lights"} ready")
             }
         }
     }
@@ -452,7 +510,7 @@ class WickRepository(private val context: Context) {
     fun addRoutine(item: RoutineItem) {
         val next = mutate { it.copy(routines = (it.routines + item).sortedBy { r -> r.hour * 60 + r.minute }) }
         RoutineScheduler.syncAll(appContext, next.routines)
-        emitBanner("Added ${item.name} · ${item.timeLabel}")
+        emitBanner("Added ${item.name} at ${item.timeLabel}")
     }
 
     fun updateRoutine(item: RoutineItem) {
@@ -462,7 +520,7 @@ class WickRepository(private val context: Context) {
             current.copy(routines = updated)
         }
         RoutineScheduler.syncAll(appContext, next.routines)
-        emitBanner("Saved ${item.name} · ${item.timeLabel}")
+        emitBanner("Saved ${item.name} for ${item.timeLabel}")
     }
 
     fun removeRoutine(routineId: String) {
@@ -591,7 +649,7 @@ class WickRepository(private val context: Context) {
             current.copy(
                 widgetLinkState = linkState,
                 lastSyncedLabel = when {
-                    anyDelivered -> "LAN · ${results.first { it.delivered }.latencyMs} ms"
+                    anyDelivered -> "LAN (${results.first { it.delivered }.latencyMs} ms)"
                     anyRealConfigured -> "No reply on Wi-Fi"
                     else -> "Saved"
                 },

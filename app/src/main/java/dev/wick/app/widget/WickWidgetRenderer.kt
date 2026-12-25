@@ -208,11 +208,11 @@ object WickWidgetRenderer {
             ),
         )
         val subtitle = when {
-            state.widgetLinkState == WidgetLinkState.OFFLINE -> "${state.roomName} · Offline"
+            state.widgetLinkState == WidgetLinkState.OFFLINE -> "${state.roomName} (Offline)"
             isNarrow -> state.roomName
-            isPowerOn && rgb != null -> "${state.roomName} · Color"
-            isPowerOn -> "${state.roomName} · $kelvin K"
-            else -> "${state.roomName} · Tap to wake"
+            isPowerOn && rgb != null -> "${state.roomName}, Color"
+            isPowerOn -> "${state.roomName}, $kelvin K"
+            else -> "${state.roomName}, tap to wake"
         }
         rv.setTextViewText(R.id.wgt_meta, subtitle)
         rv.setTextColor(R.id.wgt_meta, Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))

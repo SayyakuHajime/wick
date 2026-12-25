@@ -38,7 +38,7 @@ class WickQuickTileService : TileService() {
         tile.label = state.roomName
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = if (state.displayPower) {
-                "${state.displayBrightness}% · ${state.displayKelvin} K"
+                "${state.displayBrightness}%, ${state.displayKelvin} K"
             } else {
                 "Off"
             }

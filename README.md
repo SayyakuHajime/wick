@@ -37,9 +37,8 @@ I wanted a lighting app that responds right away over home Wi-Fi, feels calm and
 
 <div align="center">
   <a href="docs/media/wicklux-promo.mp4">
-    <img src="docs/media/wicklux-promo-poster.jpg" alt="Watch the Wicklux promo video (0:27, 1080p)" width="820" />
+    <img src="docs/media/wicklux-promo-poster.jpg" alt="Watch the Wicklux demo video (0:27, 1080p)" width="820" />
   </a>
-  <p><sub>Click the preview above to watch the full 1080p promo video with sound (<a href="docs/media/wicklux-promo.mp4">docs/media/wicklux-promo.mp4</a>).</sub></p>
 </div>
 
 ---

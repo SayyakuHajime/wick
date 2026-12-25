@@ -12,16 +12,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -52,6 +60,7 @@ fun WickBottomSheet(
     title: String,
     subtitle: String? = null,
     onDismiss: () -> Unit,
+    footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = wickColors
@@ -59,21 +68,21 @@ fun WickBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val sheetBg = when {
-        solidGlass && c.isDark -> Color(0xFF141824)
-        solidGlass -> Color(0xFFF7FAFF)
-        c.isDark -> Color(0xDF101420)
-        else -> Color(0xE8F7FAFF)
+        solidGlass && c.isDark -> Color(0xFF111622)
+        solidGlass -> Color(0xFFF8FAFE)
+        c.isDark -> Color(0xFA111622)
+        else -> Color(0xFAF8FAFE)
     }
     val topSheenBrush = Brush.verticalGradient(
         colors = if (c.isDark) {
-            listOf(Color(0x1EFFFFFF), Color.Transparent)
+            listOf(Color(0x0AFFFFFF), Color.Transparent)
         } else {
-            listOf(Color(0x66FFFFFF), Color.Transparent)
+            listOf(Color(0x38FFFFFF), Color.Transparent)
         },
     )
     val rimBorderBrush = Brush.verticalGradient(
         colors = if (c.isDark) {
-            listOf(Color(0x45FFFFFF), Color(0x0AFFFFFF))
+            listOf(Color(0x36FFFFFF), Color(0x0AFFFFFF))
         } else {
             listOf(Color(0xCCFFFFFF), Color(0x180F172A))
         },
@@ -81,21 +90,29 @@ fun WickBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        modifier = Modifier.statusBarsPadding(),
         sheetState = sheetState,
         containerColor = sheetBg,
         contentColor = c.ink,
-        scrimColor = Color(0x8804060C),
+        scrimColor = Color(0xBA03050A),
         shape = sheetShape,
         dragHandle = null,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     ) {
-        // Enable native Android 12+ cross-window compositor blur behind modal sheets
+        // Ensure the modal's dialog window resizes for the IME + subtle Android 12+ blur behind scrim
         val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect {
-            if (dialogWindow != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !solidGlass) {
+            if (dialogWindow != null) {
                 runCatching {
-                    dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    dialogWindow.attributes = dialogWindow.attributes.apply {
-                        blurBehindRadius = 38
+                    @Suppress("DEPRECATION")
+                    dialogWindow.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !solidGlass) {
+                    runCatching {
+                        dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                        dialogWindow.attributes = dialogWindow.attributes.apply {
+                            blurBehindRadius = 24
+                        }
                     }
                 }
             }
@@ -107,14 +124,13 @@ fun WickBottomSheet(
                 .background(topSheenBrush)
                 .border(1.dp, rimBorderBrush, sheetShape)
                 .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .imePadding()
+                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 18.dp),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 2.dp),
+                    .padding(bottom = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
@@ -125,7 +141,10 @@ fun WickBottomSheet(
                         .background(c.inkMuted.copy(alpha = 0.45f)),
                 )
             }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                modifier = Modifier.padding(bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     text = title,
                     color = c.ink,
@@ -141,7 +160,20 @@ fun WickBottomSheet(
                     )
                 }
             }
-            content()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                content = content,
+            )
+            if (footer != null) {
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(color = c.chipBorder.copy(alpha = 0.65f))
+                Spacer(Modifier.height(12.dp))
+                footer()
+            }
         }
     }
 }
@@ -155,22 +187,26 @@ fun WickTextField(
     placeholder: String? = null,
 ) {
     val c = wickColors
+    val focusManager = LocalFocusManager.current
+    val fieldBg = if (c.isDark) Color(0xFF1A2132) else Color(0xFFEEF2F8)
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label, fontSize = 12.5.sp) },
         placeholder = placeholder?.let { { Text(it, color = c.inkMuted, fontSize = 13.5.sp) } },
         singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
         shape = RoundedCornerShape(16.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = c.ink,
             unfocusedTextColor = c.ink,
-            focusedContainerColor = c.chip,
-            unfocusedContainerColor = c.chip,
+            focusedContainerColor = fieldBg,
+            unfocusedContainerColor = fieldBg,
             focusedBorderColor = c.amber.accent,
             unfocusedBorderColor = c.chipBorder,
             focusedLabelColor = c.amber.accent,
-            unfocusedLabelColor = c.inkMuted,
+            unfocusedLabelColor = c.inkSoft,
             cursorColor = c.amber.accent,
         ),
         modifier = modifier.fillMaxWidth(),
@@ -184,48 +220,15 @@ fun <T> WickChoiceRow(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val c = wickColors
-    val feel = rememberFeel()
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        options.forEach { (label, value) ->
-            val active = selected == value
-            val bg by animateColorAsState(
-                if (active) c.amber.container else c.chip,
-                tween(160),
-                label = "choiceBg_$label",
-            )
-            val border by animateColorAsState(
-                if (active) c.amber.accent else c.chipBorder,
-                tween(160),
-                label = "choiceBorder_$label",
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(38.dp)
-                    .clip(CircleShape)
-                    .background(bg)
-                    .border(1.dp, border, CircleShape)
-                    .springPressable {
-                        feel(Feel.TICK)
-                        onSelect(value)
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    color = if (active) c.amber.accent else c.inkSoft,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
+    WickSegmentedBar(
+        options = options,
+        selected = selected,
+        onSelect = onSelect,
+        modifier = modifier,
+        style = WickSegmentedStyle.AMBER,
+        height = 40.dp,
+        fontSize = 12.sp,
+    )
 }
 
 @Composable
@@ -240,7 +243,7 @@ fun WickSheetButton(
     val c = wickColors
     val feel = rememberFeel()
     val bg = when {
-        !enabled -> c.chip.copy(alpha = 0.5f)
+        !enabled -> if (c.isDark) Color(0xFF161C2B) else Color(0xFFE6ECF5)
         destructive -> c.tomatoTone.container
         primary -> c.actionBg
         else -> c.chip

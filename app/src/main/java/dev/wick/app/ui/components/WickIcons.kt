@@ -42,6 +42,11 @@ enum class WickGlyph {
     SPARK,
     BELL,
     REFRESH,
+    ROOM_BED,
+    ROOM_SOFA,
+    ROOM_DESK,
+    ROOM_PENDANT,
+    ROOM_DOORWAY,
 }
 
 /**
@@ -309,6 +314,96 @@ fun WickIcon(
                     lineTo(w * 0.56f, h * 0.38f)
                 }
                 drawPath(arrow, tint, style = stroke)
+            }
+            WickGlyph.ROOM_BED -> {
+                drawRoundRect(
+                    color = fillSoft,
+                    topLeft = Offset(w * 0.14f, h * 0.44f),
+                    size = Size(w * 0.72f, h * 0.24f),
+                    cornerRadius = CornerRadius(w * 0.08f),
+                )
+                drawLine(tint, Offset(w * 0.14f, h * 0.28f), Offset(w * 0.14f, h * 0.78f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.14f, h * 0.64f), Offset(w * 0.86f, h * 0.64f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.86f, h * 0.50f), Offset(w * 0.86f, h * 0.78f), sw, StrokeCap.Round)
+                val blanket = Path().apply {
+                    moveTo(w * 0.14f, h * 0.46f)
+                    lineTo(w * 0.74f, h * 0.46f)
+                    quadraticTo(w * 0.86f, h * 0.46f, w * 0.86f, h * 0.58f)
+                }
+                drawPath(blanket, tint, style = stroke)
+                drawCircle(tint, radius = w * 0.085f, center = Offset(w * 0.31f, h * 0.36f))
+            }
+            WickGlyph.ROOM_SOFA -> {
+                val back = Path().apply {
+                    moveTo(w * 0.20f, h * 0.50f)
+                    lineTo(w * 0.20f, h * 0.32f)
+                    quadraticTo(w * 0.20f, h * 0.22f, w * 0.30f, h * 0.22f)
+                    lineTo(w * 0.70f, h * 0.22f)
+                    quadraticTo(w * 0.80f, h * 0.22f, w * 0.80f, h * 0.32f)
+                    lineTo(w * 0.80f, h * 0.50f)
+                }
+                drawPath(back, fillSoft)
+                drawPath(back, tint, style = stroke)
+                drawRoundRect(
+                    color = fillSoft,
+                    topLeft = Offset(w * 0.12f, h * 0.46f),
+                    size = Size(w * 0.76f, h * 0.28f),
+                    cornerRadius = CornerRadius(w * 0.10f),
+                )
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.12f, h * 0.46f),
+                    size = Size(w * 0.76f, h * 0.28f),
+                    cornerRadius = CornerRadius(w * 0.10f),
+                    style = stroke,
+                )
+                drawLine(tint, Offset(w * 0.22f, h * 0.74f), Offset(w * 0.22f, h * 0.82f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.78f, h * 0.74f), Offset(w * 0.78f, h * 0.82f), sw, StrokeCap.Round)
+            }
+            WickGlyph.ROOM_DESK -> {
+                drawCircle(fillSoft, radius = w * 0.26f, center = Offset(w * 0.50f, h * 0.38f))
+                drawArc(
+                    color = tint,
+                    startAngle = 140f,
+                    sweepAngle = 260f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.24f, h * 0.12f),
+                    size = Size(w * 0.52f, h * 0.52f),
+                    style = stroke,
+                )
+                drawLine(tint, Offset(w * 0.38f, h * 0.70f), Offset(w * 0.62f, h * 0.70f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.42f, h * 0.84f), Offset(w * 0.58f, h * 0.84f), sw, StrokeCap.Round)
+            }
+            WickGlyph.ROOM_PENDANT -> {
+                drawLine(tint, Offset(w * 0.50f, h * 0.12f), Offset(w * 0.50f, h * 0.28f), sw, StrokeCap.Round)
+                val shade = Path().apply {
+                    moveTo(w * 0.18f, h * 0.58f)
+                    cubicTo(w * 0.20f, h * 0.34f, w * 0.34f, h * 0.28f, w * 0.50f, h * 0.28f)
+                    cubicTo(w * 0.66f, h * 0.28f, w * 0.80f, h * 0.34f, w * 0.82f, h * 0.58f)
+                    close()
+                }
+                drawPath(shade, fillSoft)
+                drawPath(shade, tint, style = stroke)
+                drawLine(tint, Offset(w * 0.50f, h * 0.70f), Offset(w * 0.50f, h * 0.84f), sw * 0.9f, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.32f, h * 0.70f), Offset(w * 0.28f, h * 0.80f), sw * 0.9f, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.68f, h * 0.70f), Offset(w * 0.72f, h * 0.80f), sw * 0.9f, StrokeCap.Round)
+            }
+            WickGlyph.ROOM_DOORWAY -> {
+                drawRoundRect(
+                    color = fillSoft,
+                    topLeft = Offset(w * 0.26f, h * 0.16f),
+                    size = Size(w * 0.48f, h * 0.68f),
+                    cornerRadius = CornerRadius(w * 0.08f),
+                )
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.26f, h * 0.16f),
+                    size = Size(w * 0.48f, h * 0.68f),
+                    cornerRadius = CornerRadius(w * 0.08f),
+                    style = stroke,
+                )
+                drawLine(tint, Offset(w * 0.14f, h * 0.84f), Offset(w * 0.86f, h * 0.84f), sw, StrokeCap.Round)
+                drawCircle(tint, radius = w * 0.055f, center = Offset(w * 0.60f, h * 0.52f))
             }
         }
     }

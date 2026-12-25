@@ -4,10 +4,12 @@ import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -68,12 +70,13 @@ import dev.wick.app.domain.LampForm
 import dev.wick.app.domain.RoomState
 import dev.wick.app.domain.ScenePreset
 import dev.wick.app.ui.components.BrightnessArcDial
-import dev.wick.app.ui.components.ExpressiveBentoTile
+import dev.wick.app.ui.components.DeviceDimmerCard
 import dev.wick.app.ui.components.GlassCircleButton
 import dev.wick.app.ui.components.SaveCustomMoodSheet
-import dev.wick.app.ui.components.SingleLampHeroCard
 import dev.wick.app.ui.components.WickGlyph
 import dev.wick.app.ui.components.WickIcon
+import dev.wick.app.ui.components.WickSegmentedBar
+import dev.wick.app.ui.components.WickSegmentedStyle
 import dev.wick.app.ui.components.springPressable
 import dev.wick.app.ui.theme.Feel
 import dev.wick.app.ui.theme.kelvinOrbColors
@@ -121,13 +124,14 @@ fun BedroomScreen(
     onBrightnessChange: (Int) -> Unit,
     onKelvinChange: (Int) -> Unit,
     onToggleDevice: (String) -> Unit,
+    onScrubDeviceBrightness: (String, Int) -> Unit = { _, _ -> },
     onSelectDeviceScope: (String?) -> Unit = {},
     onRgbChange: (Int, Int, Int) -> Unit = { _, _, _ -> },
     onSelectScene: (ScenePreset) -> Unit = {},
     onSpeedChange: (Int) -> Unit = {},
     onStartSleepTimer: (Int) -> Unit = {},
     onCancelSleepTimer: () -> Unit = {},
-    onSaveCustomMood: (String, String?, String?) -> Unit = { _, _, _ -> },
+    onSaveCustomMood: (String, Int, Int, Triple<Int, Int, Int>?, String?, String?) -> Unit = { _, _, _, _, _, _ -> },
     onApplyCustomMood: (CustomMood) -> Unit = {},
 ) {
     val c = wickColors
@@ -214,9 +218,18 @@ fun BedroomScreen(
             }
         }
 
-        // Main Tuning Card: White / Color / Modes
+        // Main Tuning Card: White / Color
         item {
-            val shape = RoundedCornerShape(26.dp)
+            val shape = RoundedCornerShape(28.dp)
+            val activeAccent = state.displayRgb?.let { (r, g, b) -> Color(r, g, b) } ?: orbWarm
+            val cardBorder by animateColorAsState(
+                targetValue = if (state.displayPower) activeAccent.copy(alpha = 0.40f) else c.cardBorder,
+                label = "dialCardBorder",
+            )
+            val cardGlow by animateColorAsState(
+                targetValue = if (state.displayPower) activeAccent.copy(alpha = if (c.isDark) 0.10f else 0.07f) else Color.Transparent,
+                label = "dialCardGlow",
+            )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -225,63 +238,36 @@ fun BedroomScreen(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                if (c.isDark) Color.White.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.6f),
+                                if (c.isDark) Color.White.copy(alpha = 0.055f) else Color.White.copy(alpha = 0.65f),
+                                cardGlow,
                                 Color.Transparent,
                             ),
                         ),
                     )
-                    .border(1.dp, c.cardBorder, shape)
+                    .border(1.dp, cardBorder, shape)
                     .padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // 2-segment pill bar: White | Color (Presets live in their own top-level tab)
-                val tabs = listOf("White", "Color")
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    tabs.forEachIndexed { index, label ->
-                        val active = modeTab == index
-                        val pillBg by animateColorAsState(
-                            targetValue = if (active) c.actionBg else c.chip,
-                            animationSpec = tween(220),
-                            label = "segBg_$index",
-                        )
-                        val pillInk by animateColorAsState(
-                            targetValue = if (active) c.actionInk else c.inkSoft,
-                            animationSpec = tween(220),
-                            label = "segInk_$index",
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(38.dp)
-                                .clip(CircleShape)
-                                .background(pillBg)
-                                .border(1.dp, if (active) Color.Transparent else c.chipBorder, CircleShape)
-                                .springPressable {
-                                    feel(Feel.TICK)
-                                    modeTab = index
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = label,
-                                color = pillInk,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
+                // Direct-drag segmented pill track: White | Color
+                WickSegmentedBar(
+                    options = listOf("White" to 0, "Color" to 1),
+                    selected = modeTab,
+                    onSelect = { modeTab = it },
+                    style = WickSegmentedStyle.SOLID,
+                    height = 42.dp,
+                    fontSize = 13.sp,
+                    trackColor = if (c.isDark) Color(0xFF0C101B) else c.chip,
+                )
 
                 AnimatedContent(
                     targetState = modeTab,
                     transitionSpec = {
-                        (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 16 }) togetherWith
-                            fadeOut(tween(140))
+                        val dir = if (targetState >= initialState) 1 else -1
+                        (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                            slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { dir * (it / 16) }) togetherWith
+                            (fadeOut(tween(140, easing = FastOutSlowInEasing)) +
+                                slideOutHorizontally(tween(170, easing = FastOutSlowInEasing)) { -dir * (it / 22) })
                     },
                     label = "tuneModeContent",
                 ) { activeTab ->
@@ -455,7 +441,7 @@ fun BedroomScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "$hexLabel · ${if (state.displayPower) state.displayBrightness else 0}%",
+                                    text = "$hexLabel, ${if (state.displayPower) state.displayBrightness else 0}%",
                                     color = c.inkSoft,
                                     style = TextStyle(fontFeatureSettings = "tnum"),
                                     fontSize = 12.5.sp,
@@ -650,7 +636,7 @@ fun BedroomScreen(
             }
         }
 
-        // Compact Sleep Fade Timer Card
+        // Compact Sleep Fade Timer Card (unified smoked-glass + frosted icon badge)
         item {
             val shape = RoundedCornerShape(22.dp)
             val endMs = state.sleepTimerEndEpochMs
@@ -659,12 +645,21 @@ fun BedroomScreen(
                     .fillMaxWidth()
                     .clip(shape)
                     .background(c.card)
-                    .border(1.dp, c.cardBorder, shape)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .border(1.dp, if (endMs != null) c.plum.border else c.cardBorder, shape)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                WickIcon(WickGlyph.MOON, c.plum.accent, size = 18.dp)
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(c.plum.accent.copy(alpha = 0.16f))
+                        .border(1.dp, c.plum.accent.copy(alpha = 0.40f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    WickIcon(WickGlyph.MOON, c.plum.accent, size = 18.dp)
+                }
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(1.dp),
@@ -762,74 +757,14 @@ fun BedroomScreen(
                     )
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    scopedDevices.chunked(2).forEach { pair ->
-                        if (pair.size == 1) {
-                            val device = pair.first()
-                            val isCeiling = device.form == LampForm.CEILING_DOWNLIGHT
-                            val isPlug = !device.isLight
-                            SingleLampHeroCard(
-                                tone = when {
-                                    isPlug -> c.sky
-                                    isCeiling -> c.jade
-                                    else -> c.peach
-                                },
-                                glyph = when {
-                                    isPlug -> WickGlyph.POWER
-                                    isCeiling -> WickGlyph.DOWNLIGHT
-                                    else -> WickGlyph.LAMP
-                                },
-                                title = device.name,
-                                subtitle = when {
-                                    isPlug -> "${device.brand} · ${if (device.isOn) "On" else "Off"}"
-                                    device.isOn -> "${device.brand} · ${device.brightness}% · ${device.kelvin} K"
-                                    else -> "${device.brand} · Off"
-                                },
-                                isOn = device.isOn,
-                                onToggle = { onToggleDevice(device.id) },
-                            )
-                        } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                pair.forEach { device ->
-                                    val isCeiling = device.form == LampForm.CEILING_DOWNLIGHT
-                                    val isPlug = !device.isLight
-                                    ExpressiveBentoTile(
-                                        tone = when {
-                                            isPlug -> c.sky
-                                            isCeiling -> c.jade
-                                            else -> c.peach
-                                        },
-                                        glyph = when {
-                                            isPlug -> WickGlyph.POWER
-                                            isCeiling -> WickGlyph.DOWNLIGHT
-                                            else -> WickGlyph.LAMP
-                                        },
-                                        title = device.name,
-                                        subtitle = when {
-                                            isPlug -> "${device.brand} · ${if (device.isOn) "On" else "Off"}"
-                                            device.isOn -> "${device.brand} · ${device.brightness}%"
-                                            else -> "${device.brand} · Off"
-                                        },
-                                        isActive = device.isOn,
-                                        dimWhenInactive = true,
-                                        minHeight = 112.dp,
-                                        onClick = { onToggleDevice(device.id) },
-                                        modifier = Modifier.weight(1f),
-                                        trailingIndicator = {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(8.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (device.isOn) c.mint else Color(0xFF64748B)),
-                                            )
-                                        },
-                                    )
-                                }
-                            }
-                        }
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    scopedDevices.forEach { device ->
+                        DeviceDimmerCard(
+                            device = device,
+                            showRoomInSubtitle = false,
+                            onTogglePower = { onToggleDevice(device.id) },
+                            onScrubBrightness = { pct -> onScrubDeviceBrightness(device.id, pct) },
+                        )
                     }
                 }
             }
@@ -841,8 +776,8 @@ fun BedroomScreen(
             brightness = state.displayBrightness,
             kelvin = state.displayKelvin,
             rgb = state.displayRgb,
-            onSave = { name, coverPresetId, coverImageFile ->
-                onSaveCustomMood(name, coverPresetId, coverImageFile)
+            onSave = { name, moodBrightness, moodKelvin, moodRgb, coverPresetId, coverImageFile ->
+                onSaveCustomMood(name, moodBrightness, moodKelvin, moodRgb, coverPresetId, coverImageFile)
                 showSaveMoodDialog = false
             },
             onDismiss = { showSaveMoodDialog = false },

@@ -82,7 +82,7 @@
                         android:ellipsize="end"
                         android:includeFontPadding="false"
                         android:maxLines="1"
-                        android:text="Bedroom · 3000 K"
+                        android:text="Bedroom, 3000 K"
                         android:textColor="#94A3B8"
                         android:textSize="11sp" />
                 </LinearLayout>

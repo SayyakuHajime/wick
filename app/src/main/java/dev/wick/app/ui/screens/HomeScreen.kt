@@ -1,9 +1,14 @@
 package dev.wick.app.ui.screens
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,11 +60,14 @@ import dev.wick.app.ui.components.ExpressiveBentoTile
 import dev.wick.app.ui.components.CustomMoodPhotoCard
 import dev.wick.app.ui.components.GlassCircleButton
 import dev.wick.app.ui.components.GlowingOrb
+import dev.wick.app.ui.components.HouseSummaryBar
+import dev.wick.app.ui.components.RoomDimmerPhotoCard
 import dev.wick.app.ui.components.WickBottomSheet
 import dev.wick.app.ui.components.WickGlyph
 import dev.wick.app.ui.components.WickIcon
 import dev.wick.app.ui.components.WickSheetButton
 import dev.wick.app.ui.components.WickTextField
+import dev.wick.app.ui.components.roomVisualFor
 import dev.wick.app.ui.components.springPressable
 import dev.wick.app.ui.theme.Feel
 import dev.wick.app.ui.theme.kelvinOrbColors
@@ -85,6 +93,9 @@ fun HomeScreen(
     onRenamePlace: (String, String) -> Unit = { _, _ -> },
     onSelectRoom: (String?) -> Unit = {},
     onSelectDeviceScope: (String?) -> Unit = {},
+    onToggleRoomPower: (String) -> Unit = {},
+    onScrubRoomBrightness: (String, Int) -> Unit = { _, _ -> },
+    onSetAllRoomsPower: (Boolean) -> Unit = {},
     onCancelSleepTimer: () -> Unit = {},
     onApplyCustomMood: (CustomMood) -> Unit = {},
     onRemoveCustomMood: (String) -> Unit = {},
@@ -175,26 +186,166 @@ fun HomeScreen(
             }
         }
 
-        // Adaptive Multi-Room Pill Strip (only when >= 2 rooms exist in this place)
-        if (state.availableRooms.size >= 2) {
-            item {
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+        val rooms = state.roomSummaries
+        val showMultiRoomOverview = state.isMultiRoom && state.selectedRoom == null
+
+        if (showMultiRoomOverview) {
+            // Multi-Room Overview: House Summary Bar + Distinct Photo Room Dimmer Stack
+            item(key = "house_summary") {
+                HouseSummaryBar(
+                    onRoomsCount = state.onRoomCount,
+                    totalRoomsCount = rooms.size,
+                    totalLightsCount = state.placeDevices.size,
+                    onSetAllPower = onSetAllRoomsPower,
+                )
+            }
+
+            item(key = "rooms_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    item(key = "room_all") {
-                        SelectorPill(
-                            label = "All",
-                            selected = state.selectedRoom == null,
-                            onClick = { onSelectRoom(null) },
+                    Text(
+                        text = "ROOMS",
+                        color = c.inkMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.9.sp,
+                    )
+                    Text(
+                        text = "SLIDE BAR TO DIM",
+                        color = c.inkMuted.copy(alpha = 0.85f),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.7.sp,
+                    )
+                }
+            }
+
+            items(
+                items = rooms.withIndex().toList(),
+                key = { (_, room) -> "room_bar_${room.name.lowercase()}" },
+            ) { (idx, room) ->
+                RoomDimmerPhotoCard(
+                    room = room,
+                    roomIndex = idx,
+                    onOpenRoom = { onSelectRoom(room.name) },
+                    onTogglePower = { onToggleRoomPower(room.name) },
+                    onScrubBrightness = { pct -> onScrubRoomBrightness(room.name, pct) },
+                )
+            }
+
+            // Quiet quick-access row for Routines & All Presets below the room stack
+            item(key = "multiroom_footer_shortcuts") {
+                val next = state.nextRoutine
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MiniShortcutTile(
+                        tone = c.amber,
+                        title = "All Presets",
+                        subtitle = "16 moods for whole home",
+                        trailing = { WickIcon(WickGlyph.SPARK, c.amber.accent, size = 16.dp) },
+                        onClick = onOpenPresets,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MiniShortcutTile(
+                        tone = c.plum,
+                        title = next?.name ?: "Routines",
+                        subtitle = next?.let { "${it.timeLabel} ${it.scene.label}" } ?: "No schedule",
+                        trailing = { WickIcon(WickGlyph.ROUTINES, c.plum.accent, size = 16.dp) },
+                        onClick = onOpenRoutines,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        } else {
+        // Focused Room Navigation Strip (shown when drilling into 1 room of a multi-room home)
+        if (state.isMultiRoom && state.selectedRoom != null) {
+            item(key = "room_focus_nav") {
+                val curIdx = rooms.indexOfFirst { it.name.equals(state.selectedRoom, ignoreCase = true) }
+                    .coerceAtLeast(0)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(c.chip)
+                            .border(1.dp, c.chipBorder, CircleShape)
+                            .springPressable {
+                                feel(Feel.TICK)
+                                onSelectRoom(null)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        WickIcon(WickGlyph.BACK, c.inkSoft, size = 13.dp)
+                        Text(
+                            text = "All rooms",
+                            color = c.ink,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
                         )
                     }
-                    items(state.availableRooms, key = { "room_$it" }) { room ->
-                        SelectorPill(
-                            label = room,
-                            selected = state.selectedRoom.equals(room, ignoreCase = true),
-                            onClick = { onSelectRoom(room) },
-                        )
+
+                    // Compact page dots showing active room position
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        rooms.forEachIndexed { idx, r ->
+                            val isActive = idx == curIdx
+                            Box(
+                                modifier = Modifier
+                                    .size(width = if (isActive) 18.dp else 6.dp, height = 6.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            isActive -> c.powerOnBg
+                                            r.isOn -> c.inkSoft.copy(alpha = 0.45f)
+                                            else -> c.chipBorder
+                                        },
+                                    ),
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(c.chip)
+                                .border(1.dp, c.chipBorder, CircleShape)
+                                .springPressable {
+                                    feel(Feel.TICK)
+                                    val prev = rooms[(curIdx - 1 + rooms.size) % rooms.size]
+                                    onSelectRoom(prev.name)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            WickIcon(WickGlyph.BACK, c.inkSoft, size = 14.dp)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(c.chip)
+                                .border(1.dp, c.chipBorder, CircleShape)
+                                .springPressable {
+                                    feel(Feel.TICK)
+                                    val nextRoom = rooms[(curIdx + 1) % rooms.size]
+                                    onSelectRoom(nextRoom.name)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            WickIcon(WickGlyph.CHEVRON, c.inkSoft, size = 14.dp)
+                        }
                     }
                 }
             }
@@ -213,11 +364,33 @@ fun HomeScreen(
                 targetValue = if (displayPower) accentColor.copy(alpha = if (c.isDark) 0.11f else 0.08f) else Color.Transparent,
                 label = "heroGlow",
             )
-            Column(
+            val roomCoverIdx = rooms.indexOfFirst { it.name.equals(state.roomName, ignoreCase = true) }.coerceAtLeast(0)
+            val (_, roomCoverPreset) = remember(state.roomName, roomCoverIdx) {
+                roomVisualFor(state.roomName, roomCoverIdx)
+            }
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(shape)
                     .background(c.card)
+                    .border(1.dp, heroBorder, shape),
+            ) {
+                // Subtle architectural room backdrop when viewing a focused room in a multi-room home
+                if (state.isMultiRoom && c.isDark) {
+                    Image(
+                        painter = painterResource(id = presetPhotoRes(roomCoverPreset)),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        colorFilter = ColorFilter.colorMatrix(
+                            ColorMatrix().apply { setToSaturation(if (displayPower) 1.0f else 0.10f) },
+                        ),
+                        alpha = if (displayPower) 0.20f else 0.08f,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
@@ -227,7 +400,6 @@ fun HomeScreen(
                             ),
                         ),
                     )
-                    .border(1.dp, heroBorder, shape)
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -256,9 +428,9 @@ fun HomeScreen(
                         Spacer(Modifier.width(7.dp))
                         val modeLabel = state.activeScene?.label ?: if (displayRgb != null) "Color" else "Custom"
                         val label = if (displayPower) {
-                            "${state.roomName} · $modeLabel"
+                            "${state.roomName}, $modeLabel"
                         } else {
-                            "${state.roomName} · Off"
+                            "${state.roomName} (Off)"
                         }
                         Text(
                             text = label,
@@ -299,7 +471,7 @@ fun HomeScreen(
                     ) {
                         WickIcon(glyph = WickGlyph.MOON, tint = c.plum.accent, size = 12.dp)
                         Text(
-                            text = "Sleep · ${remainingMin}m ×",
+                            text = "Sleep ${remainingMin}m ×",
                             color = c.ink,
                             style = TextStyle(fontFeatureSettings = "tnum"),
                             fontSize = 11.5.sp,
@@ -366,12 +538,12 @@ fun HomeScreen(
                         }
                         val scoped = state.scopedDevice
                         val statusLine = when {
-                            state.scopedRoomDevices.isEmpty() -> "No lights saved · scan in Devices"
-                            scoped != null && !displayPower -> "${scoped.name} · Off · tap any mood to wake"
-                            scoped != null -> "${scoped.name} · ${displayKelvin} K"
-                            !displayPower -> "Off · tap any mood to wake"
-                            state.scopedRoomDevices.size == 1 -> "${state.scopedRoomDevices.first().name} · ${displayKelvin} K"
-                            else -> "${state.onDeviceCount} of ${state.scopedRoomDevices.size} lamps · ${displayKelvin} K"
+                            state.scopedRoomDevices.isEmpty() -> "No lights saved yet"
+                            scoped != null && !displayPower -> "${scoped.name} is off"
+                            scoped != null -> "${scoped.name}, ${displayKelvin} K"
+                            !displayPower -> "Tap any mood to wake"
+                            state.scopedRoomDevices.size == 1 -> "${state.scopedRoomDevices.first().name}, ${displayKelvin} K"
+                            else -> "${state.onDeviceCount} of ${state.scopedRoomDevices.size} on, ${displayKelvin} K"
                         }
                         Text(
                             text = statusLine,
@@ -419,6 +591,7 @@ fun HomeScreen(
                         onClick = { onNudgeBrightness(15) },
                     )
                 }
+            }
             }
         }
 
@@ -537,9 +710,9 @@ fun HomeScreen(
                     tone = c.sky,
                     title = if (state.scopedRoomDevices.size <= 1) "Color & Dial" else state.roomName,
                     subtitle = if (displayPower) {
-                        if (displayRgb != null) "Color · $displayBrightness%" else "${displayKelvin} K · $warmthLabel"
+                        if (displayRgb != null) "Color, $displayBrightness%" else "${displayKelvin} K $warmthLabel"
                     } else {
-                        "Off · tap to tune"
+                        "Off, tap to tune"
                     },
                     trailing = { WickIcon(WickGlyph.CHEVRON, c.sky.accent, size = 16.dp) },
                     onClick = onOpenBedroom,
@@ -549,12 +722,13 @@ fun HomeScreen(
                 MiniShortcutTile(
                     tone = c.plum,
                     title = next?.name ?: "Routines",
-                    subtitle = next?.let { "${it.timeLabel} · ${it.scene.label}" } ?: "No schedule",
+                    subtitle = next?.let { "${it.timeLabel} ${it.scene.label}" } ?: "No schedule",
                     trailing = { WickIcon(WickGlyph.ROUTINES, c.plum.accent, size = 16.dp) },
                     onClick = onOpenRoutines,
                     modifier = Modifier.weight(1f),
                 )
             }
+        }
         }
     }
 
