@@ -32,6 +32,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Single source of truth coordinating optimistic local-LAN lighting commands,
@@ -54,9 +56,26 @@ class WickRepository(private val context: Context) {
 
     private var sleepTimerJob: Job? = null
     private var lastAutoSyncMs: Long = 0L
+    private var lastMacRecoveryMs: Long = 0L
+    private val macRecoveryMutex = Mutex()
     private var persistJob: Job? = null
     private var scrubDispatchJob: Job? = null
     private var lastScrubSendMs: Long = 0L
+
+    private fun enrichWhiteBlend(command: LightCommand): LightCommand =
+        if (command.power &&
+            command.rgb != null &&
+            command.sceneId == null &&
+            command.whiteBlend == null &&
+            _state.value.settings.brighterColors
+        ) {
+            command.copy(whiteBlend = 64)
+        } else {
+            command
+        }
+
+    private fun whiteBlendFor(state: RoomState, rgb: Triple<Int, Int, Int>?): Int? =
+        if (rgb != null && state.settings.brighterColors) 64 else null
 
     /** Silently polls local WiZ bulbs on app open/resume so UI & widgets always reflect real hardware state. */
     fun syncLiveStateFromLan(force: Boolean = false) {
@@ -69,8 +88,18 @@ class WickRepository(private val context: Context) {
 
         scope.launch {
             val vpnOn = lanNetworkProvider.isVpnActive()
-            val probed = coroutineScope {
+            var probed = coroutineScope {
                 wizDevices.map { d -> async { d.id to wizAdapter.queryState(d) } }.awaitAll().toMap()
+            }
+            val missingIds = probed.filterValues { it == null }.keys
+            if (missingIds.isNotEmpty() && wizDevices.any { it.id in missingIds && it.macAddress.isNotBlank() }) {
+                val recovered = recoverMissingWizIps(missingIds)
+                if (recovered.isNotEmpty()) {
+                    val reProbed = coroutineScope {
+                        recovered.map { d -> async { d.id to wizAdapter.queryState(d) } }.awaitAll().toMap()
+                    }
+                    probed = probed + reProbed
+                }
             }
             if (probed.values.none { it != null }) {
                 _state.update { it.copy(isOffline = true, isVpnActive = vpnOn) }
@@ -86,6 +115,7 @@ class WickRepository(private val context: Context) {
                             kelvin = p.kelvin ?: d.kelvin,
                             rgb = p.rgb,
                             isReachable = true,
+                            rssiDbm = p.rssiDbm ?: d.rssiDbm,
                         )
                     } else {
                         d
@@ -229,12 +259,14 @@ class WickRepository(private val context: Context) {
 
     fun applyRgb(r: Int, g: Int, b: Int) {
         val next = mutate(coalescePersistence = true) { it.applyRgb(r, g, b) }
+        val rgb = Triple(r, g, b)
         dispatchScrubTargets(
             next.targetDevices,
             LightCommand(
                 power = true,
                 brightness = next.displayBrightness,
-                rgb = Triple(r, g, b),
+                rgb = rgb,
+                whiteBlend = whiteBlendFor(next, rgb),
             ),
         )
     }
@@ -474,9 +506,15 @@ class WickRepository(private val context: Context) {
                                 (it.placeId == activePlaceId && it.ipAddress == found.ipAddress)
                         }
                         if (existingIdx >= 0) {
-                            merged[existingIdx] = merged[existingIdx].copy(
+                            val existing = merged[existingIdx]
+                            merged[existingIdx] = existing.copy(
                                 ipAddress = found.ipAddress,
-                                macAddress = found.macAddress.ifBlank { merged[existingIdx].macAddress },
+                                macAddress = found.macAddress.ifBlank { existing.macAddress },
+                                capability = if (found.capabilityDetected) found.capability else existing.capability,
+                                minKelvin = if (found.kelvinRangeDetected) found.minKelvin else existing.minKelvin,
+                                maxKelvin = if (found.kelvinRangeDetected) found.maxKelvin else existing.maxKelvin,
+                                firmwareVersion = found.firmwareVersion.ifBlank { existing.firmwareVersion },
+                                rssiDbm = found.rssiDbm ?: existing.rssiDbm,
                                 isReachable = true,
                             )
                         } else {
@@ -579,26 +617,139 @@ class WickRepository(private val context: Context) {
         emitBanner(if (next.settings.circadianEnabled) "Circadian auto-warmth enabled" else "Circadian auto-warmth off")
     }
 
+    fun toggleWarmGlow() {
+        val next = mutate { it.copy(settings = it.settings.copy(warmGlowEnabled = !it.settings.warmGlowEnabled)) }
+        emitBanner(if (next.settings.warmGlowEnabled) "Warm Glow enabled" else "Warm Glow off")
+    }
+
+    fun toggleBrighterColors() {
+        val next = mutate { it.copy(settings = it.settings.copy(brighterColors = !it.settings.brighterColors)) }
+        val activeRgb = next.displayRgb
+        if (next.displayPower && activeRgb != null) {
+            dispatchTargets(
+                next.targetDevices,
+                LightCommand(
+                    power = true,
+                    brightness = next.displayBrightness,
+                    rgb = activeRgb,
+                    whiteBlend = whiteBlendFor(next, activeRgb),
+                ),
+            )
+        }
+        emitBanner(if (next.settings.brighterColors) "Brighter colors on" else "Pure RGB colors")
+    }
+
+    /** Sends a brief native WiZ hardware pulse so the user can visually identify which bulb is which. */
+    fun pulseDevice(deviceId: String) {
+        val device = _state.value.devices.firstOrNull { it.id == deviceId } ?: return
+        scope.launch {
+            val ok = when (device.protocol) {
+                ProtocolKind.WIZ_UDP -> {
+                    val primary = wizAdapter.pulse(device)
+                    if (primary) true
+                    else if (device.macAddress.isNotBlank()) {
+                        val recovered = recoverMissingWizIps(setOf(device.id)).firstOrNull()
+                        recovered != null && wizAdapter.pulse(recovered)
+                    } else false
+                }
+                ProtocolKind.BARDI_TUYA_TCP -> false
+            }
+            emitBanner(if (ok) "Blinked ${device.name}" else "No reply from ${device.name}")
+        }
+    }
+
+    /** Executes a scheduled local routine, optionally scoped to a single room. */
+    suspend fun executeRoutine(sceneId: String, targetRoom: String?): RoomState {
+        val preset = ScenePreset.byId(sceneId) ?: ScenePreset.EVENING
+        val current = _state.value
+        val targets = if (targetRoom.isNullOrBlank()) {
+            current.placeDevices
+        } else {
+            current.devicesInRoom(targetRoom)
+        }
+        if (!targetRoom.isNullOrBlank() && targets.isEmpty()) {
+            return current
+        }
+        val optimistic = mutate { it.applySceneToRoom(preset, targetRoom).copy(widgetLinkState = WidgetLinkState.SENDING) }
+        WickWidgetRenderer.updateAllWidgets(appContext, optimistic)
+        val cmd = enrichWhiteBlend(
+            LightCommand(
+                power = true,
+                brightness = preset.brightness,
+                kelvin = if (preset.rgb == null) preset.kelvin else null,
+                sceneId = preset.wizSceneId,
+                rgb = preset.rgb,
+                speed = if (preset.isDynamic) optimistic.dynamicSpeed else null,
+            ),
+        )
+        val updatedTargets = if (targetRoom.isNullOrBlank()) {
+            optimistic.placeDevices
+        } else {
+            optimistic.devicesInRoom(targetRoom)
+        }
+        val results = sendToAllDevices(updatedTargets, cmd)
+        val anyDelivered = results.any { it.delivered }
+        val finalState = mutate { s ->
+            s.copy(
+                widgetLinkState = if (anyDelivered) WidgetLinkState.SYNCED else s.widgetLinkState,
+                lastSyncedLabel = if (anyDelivered) "LAN (${results.first { it.delivered }.latencyMs} ms)" else s.lastSyncedLabel,
+            )
+        }
+        WickWidgetRenderer.updateAllWidgets(appContext, finalState)
+        return finalState
+    }
+
     fun retryConnection() {
         _state.update { it.copy(widgetLinkState = WidgetLinkState.SENDING) }
         scope.launch {
             val vpnOn = lanNetworkProvider.isVpnActive()
-            val wiz = _state.value.placeDevices.firstOrNull { it.protocol == ProtocolKind.WIZ_UDP }
-            val probe = wiz?.let { wizAdapter.queryState(it) }
-            val offline = wiz != null && probe == null
+            val wizDevices = _state.value.placeDevices.filter {
+                it.protocol == ProtocolKind.WIZ_UDP && it.ipAddress.isNotBlank()
+            }
+            var probed = coroutineScope {
+                wizDevices.map { d -> async { d.id to wizAdapter.queryState(d) } }.awaitAll().toMap()
+            }
+            val missingIds = probed.filterValues { it == null }.keys
+            if (missingIds.isNotEmpty() && wizDevices.any { it.id in missingIds && it.macAddress.isNotBlank() }) {
+                val recovered = recoverMissingWizIps(missingIds, force = true)
+                if (recovered.isNotEmpty()) {
+                    val reProbed = coroutineScope {
+                        recovered.map { d -> async { d.id to wizAdapter.queryState(d) } }.awaitAll().toMap()
+                    }
+                    probed = probed + reProbed
+                }
+            }
+            val anyLive = probed.values.any { it != null }
+            val offline = wizDevices.isNotEmpty() && !anyLive
             mutate { current ->
+                val updatedDevices = current.devices.map { d ->
+                    val p = probed[d.id]
+                    if (p != null) {
+                        d.copy(
+                            isOn = p.power,
+                            brightness = p.brightness ?: d.brightness,
+                            kelvin = p.kelvin ?: d.kelvin,
+                            rgb = p.rgb,
+                            isReachable = true,
+                            rssiDbm = p.rssiDbm ?: d.rssiDbm,
+                        )
+                    } else d
+                }
+                val firstLive = updatedDevices.firstOrNull { it.id in probed && probed[it.id] != null }
                 current.copy(
+                    devices = updatedDevices,
                     isOffline = offline,
                     isVpnActive = vpnOn,
                     widgetLinkState = if (offline) WidgetLinkState.OFFLINE else WidgetLinkState.SYNCED,
-                    brightness = probe?.brightness ?: current.brightness,
-                    kelvin = probe?.kelvin ?: current.kelvin,
+                    brightness = firstLive?.brightness ?: current.brightness,
+                    kelvin = firstLive?.kelvin ?: current.kelvin,
+                    activeRgb = firstLive?.rgb ?: current.activeRgb,
                     lastSyncedLabel = if (offline) "No reply on Wi-Fi" else "Just now",
                 )
             }
             emitBanner(
                 when {
-                    probe != null -> "Connected on local Wi-Fi"
+                    anyLive -> "Connected on local Wi-Fi"
                     offline && vpnOn -> "VPN may be blocking local Wi-Fi"
                     offline -> "No reply from lamp on Wi-Fi"
                     else -> "Ready on local Wi-Fi"
@@ -661,7 +812,23 @@ class WickRepository(private val context: Context) {
 
     private fun dispatchTargets(targets: List<LightDevice>, command: LightCommand) {
         scope.launch {
-            val results = sendToAllDevices(targets, command)
+            val enrichedCmd = enrichWhiteBlend(command)
+            var results = sendToAllDevices(targets, enrichedCmd)
+            val failedWizIds = results
+                .filterNot { it.delivered }
+                .map { it.deviceId }
+                .filter { id ->
+                    targets.any { it.id == id && it.protocol == ProtocolKind.WIZ_UDP && it.macAddress.isNotBlank() }
+                }
+                .toSet()
+            if (failedWizIds.isNotEmpty()) {
+                val recovered = recoverMissingWizIps(failedWizIds)
+                if (recovered.isNotEmpty()) {
+                    val retryResults = sendToAllDevices(recovered, enrichedCmd)
+                    val retryMap = retryResults.associateBy { it.deviceId }
+                    results = results.map { retryMap[it.deviceId] ?: it }
+                }
+            }
             val anyConfigured = targets.any {
                 (it.protocol == ProtocolKind.WIZ_UDP && it.ipAddress.isNotBlank()) ||
                     it.tuyaLocalKey.isNotBlank()
@@ -682,10 +849,57 @@ class WickRepository(private val context: Context) {
     }
 
     /**
+     * Automatic DHCP IP recovery: when saved WiZ bulbs stop responding on their old IP,
+     * runs a rate-limited LAN discovery and matches them by MAC address to heal their IP silently.
+     */
+    private suspend fun recoverMissingWizIps(
+        failedDeviceIds: Set<String>,
+        force: Boolean = false,
+    ): List<LightDevice> = macRecoveryMutex.withLock {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastMacRecoveryMs < 15_000L) return@withLock emptyList()
+        lastMacRecoveryMs = now
+        val discovered = wizAdapter.discover(timeoutMs = 900)
+        if (discovered.isEmpty()) return@withLock emptyList()
+        val byMac = discovered
+            .filter { it.macAddress.isNotBlank() }
+            .associateBy { it.macAddress.lowercase() }
+        if (byMac.isEmpty()) return@withLock emptyList()
+
+        val recovered = mutableListOf<LightDevice>()
+        mutate { current ->
+            recovered.clear()
+            val updated = current.devices.map { existing ->
+                val match = if (existing.id in failedDeviceIds && existing.macAddress.isNotBlank()) {
+                    byMac[existing.macAddress.lowercase()]
+                } else null
+                if (match != null && match.ipAddress != existing.ipAddress) {
+                    val healed = existing.copy(
+                        ipAddress = match.ipAddress,
+                        capability = if (match.capabilityDetected) match.capability else existing.capability,
+                        minKelvin = if (match.kelvinRangeDetected) match.minKelvin else existing.minKelvin,
+                        maxKelvin = if (match.kelvinRangeDetected) match.maxKelvin else existing.maxKelvin,
+                        firmwareVersion = match.firmwareVersion.ifBlank { existing.firmwareVersion },
+                        rssiDbm = match.rssiDbm ?: existing.rssiDbm,
+                        isReachable = true,
+                    )
+                    recovered.add(healed)
+                    healed
+                } else {
+                    existing
+                }
+            }
+            if (recovered.isEmpty()) current else current.copy(devices = updated, isOffline = false)
+        }
+        recovered
+    }
+
+    /**
      * Conflated, fast-path dispatcher for 60-120Hz slider/dial dragging:
      * sends at most 1 zero-allocation UDP packet every 40ms while dragging and always flushes the final value.
      */
     private fun dispatchScrubTargets(targets: List<LightDevice>, command: LightCommand) {
+        val enriched = enrichWhiteBlend(command)
         scrubDispatchJob?.cancel()
         scrubDispatchJob = scope.launch {
             val elapsed = System.currentTimeMillis() - lastScrubSendMs
@@ -695,9 +909,9 @@ class WickRepository(private val context: Context) {
                 targets.map { d ->
                     async {
                         if (d.protocol == ProtocolKind.WIZ_UDP) {
-                            wizAdapter.sendFast(d, command)
+                            wizAdapter.sendFast(d, enriched)
                         } else {
-                            tuyaAdapter.sendCommand(d, command)
+                            tuyaAdapter.sendCommand(d, enriched)
                         }
                     }
                 }.awaitAll()
@@ -706,12 +920,16 @@ class WickRepository(private val context: Context) {
     }
 
     private suspend fun sendToAllDevices(devices: List<LightDevice>, command: LightCommand) = coroutineScope {
-        devices.map { d -> async { sendToDevice(d, command) } }.awaitAll()
+        val enriched = enrichWhiteBlend(command)
+        devices.map { d -> async { sendToDevice(d, enriched) } }.awaitAll()
     }
 
-    private suspend fun sendToDevice(device: LightDevice, command: LightCommand) = when (device.protocol) {
-        ProtocolKind.WIZ_UDP -> wizAdapter.sendCommand(device, command)
-        ProtocolKind.BARDI_TUYA_TCP -> tuyaAdapter.sendCommand(device, command)
+    private suspend fun sendToDevice(device: LightDevice, command: LightCommand): dev.wick.app.domain.CommandResult {
+        val enriched = enrichWhiteBlend(command)
+        return when (device.protocol) {
+            ProtocolKind.WIZ_UDP -> wizAdapter.sendCommand(device, enriched)
+            ProtocolKind.BARDI_TUYA_TCP -> tuyaAdapter.sendCommand(device, enriched)
+        }
     }
 
     /**

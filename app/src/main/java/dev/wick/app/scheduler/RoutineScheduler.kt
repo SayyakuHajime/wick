@@ -59,6 +59,9 @@ object RoutineScheduler {
         val intent = Intent(context, RoutineReceiver::class.java).apply {
             action = RoutineReceiver.ACTION_RUN_ROUTINE
             putExtra(RoutineReceiver.EXTRA_SCENE_ID, routine.scene.id)
+            routine.targetRoom?.takeIf { it.isNotBlank() }?.let {
+                putExtra(RoutineReceiver.EXTRA_TARGET_ROOM, it)
+            }
         }
         return PendingIntent.getBroadcast(
             context,

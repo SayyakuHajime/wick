@@ -7,6 +7,9 @@ import dev.wick.app.domain.LightCommand
 import dev.wick.app.domain.LightDevice
 import dev.wick.app.domain.ProtocolKind
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.DatagramPacket
@@ -67,53 +70,141 @@ class WizUdpAdapter(
     override suspend fun discover(timeoutMs: Int): List<LightDevice> = withContext(Dispatchers.IO) {
         val found = linkedMapOf<String, LightDevice>()
         val probe = ProtocolCodec.buildWizGetPilotJson().toByteArray(Charsets.UTF_8)
+
+        fun recordPacket(rx: DatagramPacket) {
+            val body = String(rx.data, 0, rx.length, Charsets.UTF_8)
+            val ip = rx.address.hostAddress ?: return
+            if (!ProtocolCodec.isValidLocalLanIp(ip)) return
+            val parsed = ProtocolCodec.parseWizPilotResponse(body) ?: return
+            val mac = runCatching {
+                JSONObject(body).optJSONObject("result")?.optString("mac").orEmpty()
+            }.getOrDefault("")
+            if (ip !in found) {
+                found[ip] = LightDevice(
+                    id = "wiz-${mac.ifBlank { ip }}",
+                    name = if (found.isEmpty()) "Ceiling" else "WiZ Light ${found.size + 1}",
+                    room = "Bedroom",
+                    brand = "WiZ",
+                    protocol = ProtocolKind.WIZ_UDP,
+                    form = LampForm.CEILING_DOWNLIGHT,
+                    ipAddress = ip,
+                    macAddress = mac,
+                    isOn = parsed.power,
+                    brightness = parsed.brightness ?: 64,
+                    kelvin = parsed.kelvin ?: 3000,
+                    rgb = parsed.rgb,
+                    isReachable = true,
+                    rssiDbm = parsed.rssiDbm,
+                )
+            }
+        }
+
+        // Pass 1: Fast Wi-Fi subnet + global UDP broadcast
         runCatching {
             DatagramSocket().use { socket ->
                 networkProvider.bindToWifi(socket)
                 socket.broadcast = true
-                socket.soTimeout = 200
+                socket.soTimeout = 180
                 networkProvider.broadcastAddresses().forEach { bcast ->
                     runCatching {
                         socket.send(DatagramPacket(probe, probe.size, bcast, ProtocolCodec.WIZ_UDP_PORT))
                     }
                 }
-
                 val deadline = System.currentTimeMillis() + timeoutMs
                 val buf = ByteArray(1024)
                 while (System.currentTimeMillis() < deadline) {
                     try {
                         val rx = DatagramPacket(buf, buf.size)
                         socket.receive(rx)
-                        val body = String(rx.data, 0, rx.length, Charsets.UTF_8)
-                        val ip = rx.address.hostAddress ?: continue
-                        if (!ProtocolCodec.isValidLocalLanIp(ip)) continue
-                        val parsed = ProtocolCodec.parseWizPilotResponse(body)
-                        val mac = runCatching {
-                            JSONObject(body).optJSONObject("result")?.optString("mac").orEmpty()
-                        }.getOrDefault("")
-                        found[ip] = LightDevice(
-                            id = "wiz-${mac.ifBlank { ip }}",
-                            name = if (found.isEmpty()) "Ceiling" else "WiZ Light ${found.size + 1}",
-                            room = "Bedroom",
-                            brand = "WiZ",
-                            protocol = ProtocolKind.WIZ_UDP,
-                            form = LampForm.CEILING_DOWNLIGHT,
-                            ipAddress = ip,
-                            macAddress = mac,
-                            isOn = parsed?.power ?: true,
-                            brightness = parsed?.brightness ?: 64,
-                            kelvin = parsed?.kelvin ?: 3000,
-                            rgb = parsed?.rgb,
-                            isReachable = true,
-                        )
+                        recordPacket(rx)
                     } catch (_: SocketTimeoutException) {
-                        // Continue listening until deadline
+                        // Continue until deadline
                     }
                 }
             }
         }
-        found.values.toList()
+
+        // Pass 2: /24 unicast subnet sweep fallback (for dorm/mesh routers that block broadcast)
+        val prefix = networkProvider.localSubnetPrefix()
+        if (found.isEmpty() && prefix != null) {
+            runCatching {
+                DatagramSocket().use { socket ->
+                    networkProvider.bindToWifi(socket)
+                    socket.soTimeout = 140
+                    for (host in 1..254) {
+                        val target = runCatching { InetAddress.getByName("$prefix.$host") }.getOrNull() ?: continue
+                        runCatching {
+                            socket.send(DatagramPacket(probe, probe.size, target, ProtocolCodec.WIZ_UDP_PORT))
+                        }
+                    }
+                    val sweepDeadline = System.currentTimeMillis() + 650L
+                    val buf = ByteArray(1024)
+                    while (System.currentTimeMillis() < sweepDeadline) {
+                        try {
+                            val rx = DatagramPacket(buf, buf.size)
+                            socket.receive(rx)
+                            recordPacket(rx)
+                        } catch (_: SocketTimeoutException) {
+                            // Continue until sweepDeadline
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pass 3: Enrich discovered devices with real hardware capabilities, Kelvin range, and firmware
+        val baseList = found.values.toList()
+        if (baseList.isEmpty()) return@withContext emptyList()
+        coroutineScope {
+            baseList.map { device ->
+                async { enrichHardwareMetadata(device) }
+            }.awaitAll()
+        }
     }
+
+    override suspend fun pulse(device: LightDevice): Boolean = withContext(Dispatchers.IO) {
+        if (!ProtocolCodec.isValidLocalLanIp(device.ipAddress)) return@withContext false
+        val payload = ProtocolCodec.buildWizPulseJson().toByteArray(Charsets.UTF_8)
+        val primary = sendAndReceiveReply(device.ipAddress, payload, bindWifi = true).getOrDefault(false)
+        if (primary) return@withContext true
+        if (networkProvider.wifiNetworkHandle() != null) {
+            sendAndReceiveReply(device.ipAddress, payload, bindWifi = false).getOrDefault(false)
+        } else {
+            false
+        }
+    }
+
+    private fun enrichHardwareMetadata(device: LightDevice): LightDevice {
+        val sysJson = queryRawJson(device.ipAddress, ProtocolCodec.buildWizGetSystemConfigJson(), timeoutMs = 260)
+        val sys = sysJson?.let { ProtocolCodec.parseWizSystemConfig(it) }
+        val modelJson = queryRawJson(device.ipAddress, ProtocolCodec.buildWizGetModelConfigJson(), timeoutMs = 260)
+        val kelvinRange = modelJson?.let { ProtocolCodec.parseWizModelKelvinRange(it) }
+        return device.copy(
+            macAddress = device.macAddress.ifBlank { sys?.mac.orEmpty() },
+            capability = sys?.capability ?: device.capability,
+            form = sys?.form ?: device.form,
+            firmwareVersion = sys?.firmwareVersion?.ifBlank { device.firmwareVersion } ?: device.firmwareVersion,
+            minKelvin = kelvinRange?.first ?: device.minKelvin,
+            maxKelvin = kelvinRange?.second ?: device.maxKelvin,
+            capabilityDetected = sys?.capability != null,
+            kelvinRangeDetected = kelvinRange != null,
+        )
+    }
+
+    private fun queryRawJson(ip: String, json: String, timeoutMs: Int): String? =
+        runCatching {
+            val payload = json.toByteArray(Charsets.UTF_8)
+            DatagramSocket().use { socket ->
+                networkProvider.bindToWifi(socket)
+                socket.soTimeout = timeoutMs
+                val addr = InetAddress.getByName(ip)
+                socket.send(DatagramPacket(payload, payload.size, addr, ProtocolCodec.WIZ_UDP_PORT))
+                val buf = ByteArray(1536)
+                val rx = DatagramPacket(buf, buf.size)
+                socket.receive(rx)
+                String(rx.data, 0, rx.length, Charsets.UTF_8)
+            }
+        }.getOrNull()
 
     override suspend fun sendCommand(device: LightDevice, command: LightCommand): CommandResult =
         withContext(Dispatchers.IO) {

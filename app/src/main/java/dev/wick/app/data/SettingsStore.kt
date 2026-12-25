@@ -40,6 +40,8 @@ class SettingsStore(context: Context) {
         val awayRelay = prefs.getBoolean("away_relay", false)
         val userName = prefs.getString("user_name", "") ?: ""
         val circadian = prefs.getBoolean("circadian_enabled", false)
+        val warmGlow = prefs.getBoolean("warm_glow_enabled", false)
+        val brighterColors = prefs.getBoolean("brighter_colors", false)
         val wSize = WidgetSize.byId(prefs.getString("widget_size", WidgetSize.COMMAND_4X2.id) ?: "4x2")
         val wMovieTouched = prefs.getBoolean("widget_movie_touched", false)
         val wPicksRaw = prefs.getString("widget_picks", null)
@@ -86,6 +88,8 @@ class SettingsStore(context: Context) {
                 awayCloudRelay = awayRelay,
                 userName = userName,
                 circadianEnabled = circadian,
+                warmGlowEnabled = warmGlow,
+                brighterColors = brighterColors,
             ),
         )
     }
@@ -106,6 +110,8 @@ class SettingsStore(context: Context) {
             .putBoolean("away_relay", state.settings.awayCloudRelay)
             .putString("user_name", state.settings.userName)
             .putBoolean("circadian_enabled", state.settings.circadianEnabled)
+            .putBoolean("warm_glow_enabled", state.settings.warmGlowEnabled)
+            .putBoolean("brighter_colors", state.settings.brighterColors)
             .putLong("sleep_timer_end", state.sleepTimerEndEpochMs ?: 0L)
             .putString("widget_size", state.widgetPlan.size.id)
             .putBoolean("widget_movie_touched", state.widgetPlan.movieTouched)
@@ -157,6 +163,10 @@ class SettingsStore(context: Context) {
                 .put("on", d.isOn)
                 .put("brightness", d.brightness)
                 .put("kelvin", d.kelvin)
+                .put("minKelvin", d.minKelvin)
+                .put("maxKelvin", d.maxKelvin)
+                .put("fw", d.firmwareVersion)
+            d.rssiDbm?.let { obj.put("rssi", it) }
             d.rgb?.let { (r, g, b) ->
                 obj.put("r", r).put("g", g).put("b", b)
             }
@@ -179,25 +189,31 @@ class SettingsStore(context: Context) {
                 } else {
                     null
                 }
-                LightDevice(
-                    id = o.getString("id"),
-                    name = o.getString("name"),
-                    room = o.optString("room", "Bedroom"),
-                    placeId = o.optString("placeId", PlaceItem.DEFAULT_ID).ifBlank { PlaceItem.DEFAULT_ID },
-                    brand = o.optString("brand", "WiZ"),
-                    protocol = ProtocolKind.valueOf(o.getString("protocol")),
-                    form = form,
-                    capability = cap,
-                    ipAddress = o.getString("ip"),
-                    macAddress = o.optString("mac", ""),
-                    tuyaDeviceId = o.optString("tuyaId", ""),
-                    tuyaLocalKey = o.optString("tuyaKey", ""),
-                    tuyaVersion = o.optString("tuyaVer", "3.4"),
-                    isOn = o.optBoolean("on", true),
-                    brightness = o.optInt("brightness", 64),
-                    kelvin = o.optInt("kelvin", 3000),
-                    rgb = rgb,
-                )
+                    val loadedMinK = o.optInt("minKelvin", 2000).coerceIn(2000, 6000)
+                    val loadedMaxK = o.optInt("maxKelvin", 6500).coerceIn(loadedMinK + 200, 6500)
+                    LightDevice(
+                        id = o.getString("id"),
+                        name = o.getString("name"),
+                        room = o.optString("room", "Bedroom"),
+                        placeId = o.optString("placeId", PlaceItem.DEFAULT_ID).ifBlank { PlaceItem.DEFAULT_ID },
+                        brand = o.optString("brand", "WiZ"),
+                        protocol = ProtocolKind.valueOf(o.getString("protocol")),
+                        form = form,
+                        capability = cap,
+                        ipAddress = o.getString("ip"),
+                        macAddress = o.optString("mac", ""),
+                        tuyaDeviceId = o.optString("tuyaId", ""),
+                        tuyaLocalKey = o.optString("tuyaKey", ""),
+                        tuyaVersion = o.optString("tuyaVer", "3.4"),
+                        isOn = o.optBoolean("on", true),
+                        brightness = o.optInt("brightness", 64),
+                        kelvin = o.optInt("kelvin", 3000),
+                        rgb = rgb,
+                        minKelvin = loadedMinK,
+                        maxKelvin = loadedMaxK,
+                        firmwareVersion = o.optString("fw", ""),
+                        rssiDbm = if (o.has("rssi")) o.optInt("rssi") else null,
+                    )
             }.filterNot { RoomState.isLegacyPlaceholder(it) }
         }.getOrDefault(emptyList())
     }
@@ -252,16 +268,16 @@ class SettingsStore(context: Context) {
         routines.forEach { r ->
             val days = JSONArray()
             r.daysOfWeek.sorted().forEach { days.put(it) }
-            arr.put(
-                JSONObject()
-                    .put("id", r.id)
-                    .put("name", r.name)
-                    .put("hour", r.hour)
-                    .put("minute", r.minute)
-                    .put("scene", r.scene.id)
-                    .put("enabled", r.enabled)
-                    .put("days", days)
-            )
+            val obj = JSONObject()
+                .put("id", r.id)
+                .put("name", r.name)
+                .put("hour", r.hour)
+                .put("minute", r.minute)
+                .put("scene", r.scene.id)
+                .put("enabled", r.enabled)
+                .put("days", days)
+            r.targetRoom?.takeIf { it.isNotBlank() }?.let { obj.put("targetRoom", it) }
+            arr.put(obj)
         }
         return arr.toString()
     }
@@ -286,6 +302,7 @@ class SettingsStore(context: Context) {
                     scene = ScenePreset.byId(o.optString("scene")) ?: ScenePreset.EVENING,
                     enabled = o.optBoolean("enabled", true),
                     daysOfWeek = days,
+                    targetRoom = o.optString("targetRoom", "").ifBlank { null },
                 )
             }
         }.getOrNull()?.takeIf { it.isNotEmpty() }

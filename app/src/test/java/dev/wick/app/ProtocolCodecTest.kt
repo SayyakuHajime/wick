@@ -1,5 +1,7 @@
 package dev.wick.app.protocol
 
+import dev.wick.app.domain.DeviceCapability
+import dev.wick.app.domain.LampForm
 import dev.wick.app.domain.LightCommand
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -209,5 +211,60 @@ class ProtocolCodecTest {
         val len34 = buf34.int
         assertEquals(frame34.size - 16, len34)
         assertEquals(0x0000AA55, ByteBuffer.wrap(frame34, frame34.size - 4, 4).order(ByteOrder.BIG_ENDIAN).int)
+    }
+
+    @Test
+    fun wizPulseWhiteBlendRssiSystemConfigModelConfigAndHexParsing() {
+        val pulseJson = ProtocolCodec.buildWizPulseJson(delta = -60, durationMs = 350)
+        assertTrue(pulseJson.contains("\"method\":\"pulse\""))
+        assertTrue(pulseJson.contains("\"delta\":-60"))
+        assertTrue(pulseJson.contains("\"duration\":350"))
+
+        val rgbBright = ProtocolCodec.buildWizSetPilotJson(
+            LightCommand(power = true, brightness = 80, rgb = Triple(255, 107, 74), whiteBlend = 64),
+        )
+        assertTrue(rgbBright.contains("\"r\":255"))
+        assertTrue(rgbBright.contains("\"w\":64"))
+
+        val parsed = ProtocolCodec.parseWizPilotResponse(
+            """{"method":"getPilot","result":{"state":true,"dimming":70,"temp":2700,"rssi":-54}}""",
+        )
+        assertEquals(-54, parsed?.rssiDbm)
+
+        val rgbStrip = ProtocolCodec.parseWizSystemConfig(
+            """{"result":{"mac":"a8bb50112233","moduleName":"ESP25_MHORGB_01","fwVersion":"1.38.0"}}""",
+        )
+        assertEquals(DeviceCapability.LIGHT_RGBTW, rgbStrip?.capability)
+        assertEquals(LampForm.LIGHT_STRIP, rgbStrip?.form)
+        assertEquals("1.38.0", rgbStrip?.firmwareVersion)
+
+        val twBulb = ProtocolCodec.parseWizSystemConfig(
+            """{"result":{"moduleName":"ESP01_SHTW_01","fwVersion":"1.29.0"}}""",
+        )
+        assertEquals(DeviceCapability.LIGHT_WHITE, twBulb?.capability)
+
+        val plug = ProtocolCodec.parseWizSystemConfig(
+            """{"result":{"moduleName":"ESP25_SOCKET_01","fwVersion":"1.31.0"}}""",
+        )
+        assertEquals(DeviceCapability.SMART_PLUG, plug?.capability)
+        assertEquals(LampForm.SMART_PLUG, plug?.form)
+
+        val partialSys = ProtocolCodec.parseWizSystemConfig("""{"result":{"fwVersion":"1.31.0"}}""")
+        assertEquals(null, partialSys?.capability)
+        assertEquals(null, partialSys?.form)
+
+        val cctRange = ProtocolCodec.parseWizModelKelvinRange("""{"result":{"cctRange":[2200,2700,6500,6500]}}""")
+        assertEquals(2200 to 6500, cctRange)
+
+        val kRange = ProtocolCodec.parseWizModelKelvinRange("""{"result":{"kelvinRange":[2200,6500]}}""")
+        assertEquals(2200 to 6500, kRange)
+
+        assertTrue(ProtocolCodec.isPrivateRfc1918Ip("192.168.1.10"))
+        assertFalse(ProtocolCodec.isPrivateRfc1918Ip("169.254.1.5"))
+
+        assertEquals(Triple(255, 107, 74), ProtocolCodec.parseHexRgb("#FF6B4A"))
+        assertEquals(Triple(0, 128, 255), ProtocolCodec.parseHexRgb("0080ff"))
+        assertEquals(null, ProtocolCodec.parseHexRgb("#XYZ"))
+        assertEquals(null, ProtocolCodec.parseHexRgb("12345"))
     }
 }

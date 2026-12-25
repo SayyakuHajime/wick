@@ -201,6 +201,8 @@ fun WickRoot(repository: WickRepository) {
                             repository.saveCurrentAsCustomMood(name, b, k, rgb, presetId, coverFile)
                         },
                         onApplyCustomMood = { repository.applyCustomMood(it) },
+                        onToggleWarmGlow = { repository.toggleWarmGlow() },
+                        onToggleBrighterColors = { repository.toggleBrighterColors() },
                     )
                     "child_SETTINGS" -> SettingsScreen(
                         state = state,
@@ -214,6 +216,7 @@ fun WickRoot(repository: WickRepository) {
                         onSetUserName = { repository.setUserName(it) },
                         onRenameActivePlace = { repository.renamePlace(state.activePlace.id, it) },
                         onToggleCircadian = { repository.toggleCircadian() },
+                        onToggleWarmGlow = { repository.toggleWarmGlow() },
                     )
                     "tab_1" -> PresetsScreen(
                         state = state,
@@ -242,6 +245,7 @@ fun WickRoot(repository: WickRepository) {
                         onToggleAwayRelay = { repository.toggleAwayRelay() },
                         onAddDevice = { repository.addDevice(it) },
                         onRemoveDevice = { repository.removeDevice(it) },
+                        onBlinkDevice = { repository.pulseDevice(it) },
                         onUpdateNetwork = { id, ip, tuyaId, tuyaKey, room, name ->
                             repository.updateDeviceNetwork(id, ip, tuyaId, tuyaKey, room, name)
                         },

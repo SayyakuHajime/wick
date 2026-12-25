@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.wick.app.domain.DeviceCapability
@@ -60,6 +62,7 @@ fun DevicesScreen(
     onToggleAwayRelay: () -> Unit,
     onAddDevice: (LightDevice) -> Unit,
     onRemoveDevice: (String) -> Unit,
+    onBlinkDevice: (String) -> Unit = {},
     onUpdateNetwork: (deviceId: String, ip: String, tuyaId: String, tuyaKey: String, room: String, name: String) -> Unit,
 ) {
     val c = wickColors
@@ -293,6 +296,7 @@ fun DevicesScreen(
         LocalKeysDialog(
             devices = state.placeDevices,
             onDismiss = { showNetSheet = false },
+            onBlink = onBlinkDevice,
             onSave = { id, ip, devId, key, room, name ->
                 onUpdateNetwork(id, ip, devId, key, room, name)
                 showNetSheet = false
@@ -401,6 +405,7 @@ private fun AddDeviceDialog(
 private fun LocalKeysDialog(
     devices: List<LightDevice>,
     onDismiss: () -> Unit,
+    onBlink: (String) -> Unit,
     onSave: (String, String, String, String, String, String) -> Unit,
     onRemove: (String) -> Unit,
 ) {
@@ -475,6 +480,69 @@ private fun LocalKeysDialog(
                 selected = selected,
                 onSelect = { selected = it },
             )
+        }
+        // Hardware info strip (capability, firmware, Wi-Fi RSSI) + 1-tap Blink / Identify
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(if (c.isDark) Color(0xFF171D2D) else c.chip)
+                .border(1.dp, c.chipBorder, RoundedCornerShape(16.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f).padding(end = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                val hwLine = buildList {
+                    add(selected.capabilityLabel)
+                    if (selected.firmwareVersion.isNotBlank()) add("FW ${selected.firmwareVersion}")
+                }.joinToString(", ")
+                Text(
+                    text = hwLine,
+                    color = c.ink,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val metaParts = buildList {
+                    selected.signalQualityLabel?.let { add("Wi-Fi $it") }
+                    if (selected.macAddress.isNotBlank()) add("MAC ${selected.macAddress.takeLast(6).uppercase()}")
+                    if (selected.supportsKelvin) add("${selected.minKelvin}-${selected.maxKelvin} K")
+                }
+                if (metaParts.isNotEmpty()) {
+                    Text(
+                        text = metaParts.joinToString(", "),
+                        color = c.inkSoft,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (selected.protocol == ProtocolKind.WIZ_UDP) {
+                Box(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(CircleShape)
+                        .background(c.amber.container)
+                        .border(1.dp, c.amber.border, CircleShape)
+                        .springPressable { onBlink(selected.id) }
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Blink",
+                        color = c.amber.accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
+            }
         }
         WickTextField(value = name, onValueChange = { name = it }, label = "Name")
         WickTextField(value = room, onValueChange = { room = it }, label = "Room")

@@ -71,6 +71,7 @@ fun SettingsScreen(
     onSetUserName: (String) -> Unit,
     onRenameActivePlace: (String) -> Unit,
     onToggleCircadian: () -> Unit,
+    onToggleWarmGlow: () -> Unit = {},
     onSelectSkyTheme: (SkyTheme) -> Unit,
     onSelectMotion: (MotionPreset) -> Unit,
     onToggleSolidGlass: () -> Unit,
@@ -157,6 +158,16 @@ fun SettingsScreen(
                     checked = state.settings.circadianEnabled,
                     accent = c.amber.accent,
                     onToggle = onToggleCircadian,
+                )
+                SettingsHairline()
+                SettingsToggleItem(
+                    glyph = WickGlyph.LAMP,
+                    iconTint = c.amber.accent,
+                    title = "Warm Glow",
+                    subtitle = "Shift light warmer automatically as you dim",
+                    checked = state.settings.warmGlowEnabled,
+                    accent = c.amber.accent,
+                    onToggle = onToggleWarmGlow,
                 )
             }
         }

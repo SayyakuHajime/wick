@@ -1,5 +1,9 @@
 package dev.wick.app
 
+import dev.wick.app.domain.AppSettings
+import dev.wick.app.domain.LampForm
+import dev.wick.app.domain.LightDevice
+import dev.wick.app.domain.ProtocolKind
 import dev.wick.app.domain.RoomState
 import dev.wick.app.domain.RoutineItem
 import dev.wick.app.domain.ScenePreset
@@ -159,5 +163,62 @@ class RoomStateTest {
         val allOff = singleBulbDimmed.setAllRoomsPower(false)
         assertEquals(0, allOff.onRoomCount)
         assertFalse(allOff.power)
+    }
+
+    @Test
+    fun warmGlowCurveAndPerRoomRoutineTargeting() {
+        val lowK = RoomState.warmGlowKelvinFor(10)
+        val midK = RoomState.warmGlowKelvinFor(50)
+        val highK = RoomState.warmGlowKelvinFor(100)
+        assertTrue(lowK < midK && midK < highK)
+
+        val bed = LightDevice(
+            id = "bed-1",
+            name = "Ceiling",
+            room = "Bedroom",
+            brand = "WiZ",
+            protocol = ProtocolKind.WIZ_UDP,
+            form = LampForm.CEILING_DOWNLIGHT,
+            ipAddress = "192.168.1.50",
+            isOn = true,
+            brightness = 80,
+            kelvin = 4000,
+        )
+        val living = bed.copy(id = "liv-1", name = "Floor", room = "Living Room", ipAddress = "192.168.1.51", isOn = false, brightness = 40, kelvin = 2700)
+        val state = RoomState(
+            devices = listOf(bed, living),
+            selectedRoom = "Bedroom",
+            settings = AppSettings(warmGlowEnabled = true),
+        )
+
+        val dimmed = state.setBrightness(15)
+        assertTrue(dimmed.displayKelvin < 2500)
+
+        val routed = state.applySceneToRoom(ScenePreset.DAY, targetRoom = "Living Room")
+        assertTrue(routed.devicesInRoom("Living Room").first().isOn)
+        assertEquals(ScenePreset.DAY.brightness, routed.devicesInRoom("Living Room").first().brightness)
+        assertEquals(80, routed.devicesInRoom("Bedroom").first().brightness)
+
+        // Missing room must NOT touch unrelated rooms
+        val noMatch = state.applySceneToRoom(ScenePreset.DAY, targetRoom = "Garage")
+        assertEquals(state, noMatch)
+
+        // Whole-home routine (targetRoom = null) must update every device in the active place even when focused on 1 room
+        val wholeHome = state.applySceneToRoom(ScenePreset.COZY, targetRoom = null)
+        assertTrue(wholeHome.devicesInRoom("Living Room").first().isOn)
+        assertEquals(ScenePreset.COZY.brightness, wholeHome.devicesInRoom("Living Room").first().brightness)
+        assertEquals(ScenePreset.COZY.brightness, wholeHome.devicesInRoom("Bedroom").first().brightness)
+
+        // availableRooms deduplicates trimmed/case-folded room names
+        val dupState = RoomState(
+            devices = listOf(
+                bed.copy(room = "Bedroom"),
+                living.copy(room = " bedroom "),
+            ),
+        )
+        assertEquals(listOf("Bedroom"), dupState.availableRooms)
+
+        val routine = RoutineItem(name = "Morning", hour = 7, minute = 0, scene = ScenePreset.WAKE_UP, targetRoom = "Bedroom")
+        assertTrue(routine.displaySubtitle.contains("Bedroom"))
     }
 }

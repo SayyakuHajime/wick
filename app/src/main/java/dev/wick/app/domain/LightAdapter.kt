@@ -7,6 +7,8 @@ data class LightCommand(
     val sceneId: Int? = null,
     val rgb: Triple<Int, Int, Int>? = null,
     val speed: Int? = null,
+    val whiteBlend: Int? = null,
+    val rssiDbm: Int? = null,
 )
 
 data class CommandResult(
@@ -25,4 +27,5 @@ interface LightAdapter {
     suspend fun discover(timeoutMs: Int = 1200): List<LightDevice>
     suspend fun sendCommand(device: LightDevice, command: LightCommand): CommandResult
     suspend fun queryState(device: LightDevice): LightCommand?
+    suspend fun pulse(device: LightDevice): Boolean = false
 }

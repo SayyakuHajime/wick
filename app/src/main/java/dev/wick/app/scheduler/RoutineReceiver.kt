@@ -19,11 +19,12 @@ class RoutineReceiver : BroadcastReceiver() {
             }
             ACTION_RUN_ROUTINE -> {
                 val sceneId = intent.getStringExtra(EXTRA_SCENE_ID) ?: return
+                val targetRoom = intent.getStringExtra(EXTRA_TARGET_ROOM)
                 val pending = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
                         withTimeoutOrNull(4_500L) {
-                            repo.executeWidgetCommand("scene", sceneId)
+                            repo.executeRoutine(sceneId, targetRoom)
                         }
                         RoutineScheduler.syncAll(context, repo.state.value.routines)
                     } finally {
@@ -37,5 +38,6 @@ class RoutineReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_RUN_ROUTINE = "dev.wick.app.RUN_ROUTINE"
         const val EXTRA_SCENE_ID = "scene_id"
+        const val EXTRA_TARGET_ROOM = "target_room"
     }
 }

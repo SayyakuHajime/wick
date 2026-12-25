@@ -18,6 +18,8 @@ interface LanNetworkProvider {
     fun bindToWifi(socket: DatagramSocket): Long? = null
     fun bindToWifi(socket: Socket): Boolean = false
     fun broadcastAddresses(): List<InetAddress> = listOf(InetAddress.getByName("255.255.255.255"))
+    /** Returns the active Wi-Fi `/24` IPv4 prefix (e.g. `"192.168.1"`) for subnet-sweep fallback, or null. */
+    fun localSubnetPrefix(): String? = null
     fun isVpnActive(): Boolean = false
 }
 
@@ -83,6 +85,23 @@ class AndroidLanNetworkProvider(context: Context) : LanNetworkProvider {
         }
         runCatching { out.add(InetAddress.getByName("255.255.255.255")) }
         return out.toList()
+    }
+
+    override fun localSubnetPrefix(): String? {
+        val manager = cm ?: return null
+        val wifi = findWifiNetwork() ?: return null
+        return runCatching {
+            val props = manager.getLinkProperties(wifi) ?: return null
+            props.linkAddresses.firstNotNullOfOrNull { linkAddr ->
+                val addr = linkAddr.address
+                if (addr is Inet4Address && linkAddr.prefixLength == 24) {
+                    val host = addr.hostAddress ?: return@firstNotNullOfOrNull null
+                    if (ProtocolCodec.isPrivateRfc1918Ip(host)) {
+                        host.substringBeforeLast('.')
+                    } else null
+                } else null
+            }
+        }.getOrNull()
     }
 
     override fun isVpnActive(): Boolean {

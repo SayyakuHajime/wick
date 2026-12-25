@@ -1,5 +1,7 @@
 package dev.wick.app.protocol
 
+import dev.wick.app.domain.DeviceCapability
+import dev.wick.app.domain.LampForm
 import dev.wick.app.domain.LightCommand
 import org.json.JSONObject
 import java.nio.ByteBuffer
@@ -19,8 +21,8 @@ object ProtocolCodec {
     private const val TUYA_PREFIX = 0x000055AA
     private const val TUYA_SUFFIX = 0x0000AA55
 
-    /** Validates that a target host is a local RFC1918 / link-local IPv4 address (no DNS or public internet egress). */
-    fun isValidLocalLanIp(ip: String): Boolean {
+    /** Validates strict RFC1918 private IPv4 ranges (excludes APIPA 169.254.0.0/16). */
+    fun isPrivateRfc1918Ip(ip: String): Boolean {
         val parts = ip.trim().split('.')
         if (parts.size != 4) return false
         val octets = parts.map { it.toIntOrNull() ?: return false }
@@ -28,14 +30,49 @@ object ProtocolCodec {
         val (a, b, _, _) = octets
         return a == 10 ||
             (a == 192 && b == 168) ||
-            (a == 172 && b in 16..31) ||
-            (a == 169 && b == 254)
+            (a == 172 && b in 16..31)
+    }
+
+    /** Validates that a target host is a local RFC1918 / link-local IPv4 address (no DNS or public internet egress). */
+    fun isValidLocalLanIp(ip: String): Boolean {
+        if (isPrivateRfc1918Ip(ip)) return true
+        val parts = ip.trim().split('.')
+        if (parts.size != 4) return false
+        val octets = parts.map { it.toIntOrNull() ?: return false }
+        if (octets.any { it !in 0..255 }) return false
+        return octets[0] == 169 && octets[1] == 254
     }
 
     // ==================== PHILIPS WIZ (UDP 38899) ====================
 
+    data class WizSystemConfig(
+        val moduleName: String = "",
+        val firmwareVersion: String = "",
+        val mac: String = "",
+        val capability: DeviceCapability? = null,
+        val form: LampForm? = null,
+    )
+
     fun buildWizGetPilotJson(): String =
         JSONObject().put("method", "getPilot").put("params", JSONObject()).toString()
+
+    fun buildWizGetSystemConfigJson(): String =
+        JSONObject().put("method", "getSystemConfig").put("params", JSONObject()).toString()
+
+    fun buildWizGetModelConfigJson(): String =
+        JSONObject().put("method", "getModelConfig").put("params", JSONObject()).toString()
+
+    fun buildWizPulseJson(delta: Int = -60, durationMs: Int = 350): String =
+        JSONObject()
+            .put("id", 1)
+            .put("method", "pulse")
+            .put(
+                "params",
+                JSONObject()
+                    .put("delta", delta.coerceIn(-100, 100))
+                    .put("duration", durationMs.coerceIn(100, 2000)),
+            )
+            .toString()
 
     fun buildWizSetPilotJson(command: LightCommand): String {
         val params = JSONObject().put("state", command.power)
@@ -51,6 +88,7 @@ object ProtocolCodec {
                     params.put("r", r.coerceIn(0, 255))
                     params.put("g", g.coerceIn(0, 255))
                     params.put("b", b.coerceIn(0, 255))
+                    command.whiteBlend?.takeIf { it > 0 }?.let { params.put("w", it.coerceIn(1, 255)) }
                 }
                 else -> {
                     command.kelvin?.let { params.put("temp", it.coerceIn(2200, 6500)) }
@@ -73,6 +111,8 @@ object ProtocolCodec {
             val temp = if (result.has("temp")) result.optInt("temp").coerceIn(2000, 6500) else null
             val sceneId = if (result.has("sceneId")) result.optInt("sceneId") else null
             val speed = if (result.has("speed")) result.optInt("speed").coerceIn(10, 200) else null
+            val rssi = if (result.has("rssi")) result.optInt("rssi") else null
+            val whiteBlend = if (result.has("w")) result.optInt("w").coerceIn(0, 255) else null
             val rgb = if (result.has("r") && result.has("g") && result.has("b")) {
                 Triple(
                     result.optInt("r").coerceIn(0, 255),
@@ -82,8 +122,66 @@ object ProtocolCodec {
             } else {
                 null
             }
-            LightCommand(power = state, brightness = dimming, kelvin = temp, sceneId = sceneId, rgb = rgb, speed = speed)
+            LightCommand(
+                power = state,
+                brightness = dimming,
+                kelvin = temp,
+                sceneId = sceneId,
+                rgb = rgb,
+                speed = speed,
+                whiteBlend = whiteBlend,
+                rssiDbm = rssi,
+            )
         }.getOrNull()
+    }
+
+    fun parseWizSystemConfig(jsonStr: String): WizSystemConfig? {
+        return runCatching {
+            val result = JSONObject(jsonStr).optJSONObject("result") ?: return null
+            val module = result.optString("moduleName", "").trim()
+            val fw = result.optString("fwVersion", "").trim()
+            val mac = result.optString("mac", "").trim()
+            val upper = module.uppercase()
+            val (cap, form) = when {
+                upper.isBlank() -> null to null
+                "SOCKET" in upper || "PLUG" in upper -> DeviceCapability.SMART_PLUG to LampForm.SMART_PLUG
+                "RGB" in upper -> {
+                    val f = if ("STRIP" in upper || "MHO" in upper) LampForm.LIGHT_STRIP else LampForm.CEILING_DOWNLIGHT
+                    DeviceCapability.LIGHT_RGBTW to f
+                }
+                "TW" in upper -> DeviceCapability.LIGHT_WHITE to LampForm.CEILING_DOWNLIGHT
+                "DW" in upper -> DeviceCapability.LIGHT_DIMMABLE to LampForm.CEILING_DOWNLIGHT
+                else -> null to null
+            }
+            WizSystemConfig(
+                moduleName = module,
+                firmwareVersion = fw,
+                mac = mac,
+                capability = cap,
+                form = form,
+            )
+        }.getOrNull()
+    }
+
+    fun parseWizModelKelvinRange(jsonStr: String): Pair<Int, Int>? {
+        return runCatching {
+            val result = JSONObject(jsonStr).optJSONObject("result") ?: return null
+            val arr = result.optJSONArray("cctRange") ?: result.optJSONArray("kelvinRange") ?: return null
+            if (arr.length() < 2) return null
+            val lo = arr.optInt(0, 2200).coerceIn(2000, 6000)
+            val hi = arr.optInt(arr.length() - 1, 6500).coerceIn(lo + 200, 6500)
+            lo to hi
+        }.getOrNull()
+    }
+
+    /** Parses `#RRGGBB` or `RRGGBB` into an RGB triple, returning null on invalid input. */
+    fun parseHexRgb(raw: String): Triple<Int, Int, Int>? {
+        val clean = raw.trim().removePrefix("#")
+        if (clean.length != 6) return null
+        val r = clean.substring(0, 2).toIntOrNull(16) ?: return null
+        val g = clean.substring(2, 4).toIntOrNull(16) ?: return null
+        val b = clean.substring(4, 6).toIntOrNull(16) ?: return null
+        return Triple(r, g, b)
     }
 
     // ==================== BARDI / TUYA LOCAL LAN (TCP 6668) ====================

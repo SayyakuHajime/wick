@@ -18,6 +18,7 @@ enum class LampForm {
 enum class DeviceCapability {
     LIGHT_RGBTW,
     LIGHT_WHITE,
+    LIGHT_DIMMABLE,
     SMART_PLUG,
 }
 
@@ -198,8 +199,35 @@ data class LightDevice(
     val kelvin: Int = 3000,
     val rgb: Triple<Int, Int, Int>? = null,
     val isReachable: Boolean = true,
+    val minKelvin: Int = 2000,
+    val maxKelvin: Int = 6500,
+    val firmwareVersion: String = "",
+    val rssiDbm: Int? = null,
+    val capabilityDetected: Boolean = false,
+    val kelvinRangeDetected: Boolean = false,
 ) {
     val isLight: Boolean get() = capability != DeviceCapability.SMART_PLUG
+    val supportsColor: Boolean get() = capability == DeviceCapability.LIGHT_RGBTW
+    val supportsKelvin: Boolean get() = capability == DeviceCapability.LIGHT_RGBTW || capability == DeviceCapability.LIGHT_WHITE
+
+    val capabilityLabel: String
+        get() = when (capability) {
+            DeviceCapability.LIGHT_RGBTW -> "RGB + White"
+            DeviceCapability.LIGHT_WHITE -> "Tunable White"
+            DeviceCapability.LIGHT_DIMMABLE -> "Dimmable"
+            DeviceCapability.SMART_PLUG -> "Smart Plug"
+        }
+
+    val signalQualityLabel: String?
+        get() = rssiDbm?.let { dbm ->
+            val quality = when {
+                dbm >= -55 -> "Strong"
+                dbm >= -70 -> "Good"
+                dbm >= -80 -> "Fair"
+                else -> "Weak"
+            }
+            "$dbm dBm ($quality)"
+        }
 }
 
 data class RoutineItem(
@@ -210,6 +238,7 @@ data class RoutineItem(
     val scene: ScenePreset,
     val enabled: Boolean = true,
     val daysOfWeek: Set<Int> = emptySet(), // empty = every day; 1=Mon..7=Sun
+    val targetRoom: String? = null, // null = whole home
 ) {
     val timeLabel: String
         get() = "%02d:%02d".format(hour, minute)
@@ -235,7 +264,11 @@ data class RoutineItem(
             } else {
                 "$name, $shortSceneLabel"
             }
-            return if (daysOfWeek.isEmpty() || daysOfWeek.size == 7) base else "$base ($repeatLabel)"
+            val tags = buildList {
+                targetRoom?.takeIf { it.isNotBlank() }?.let { add(it) }
+                if (daysOfWeek.isNotEmpty() && daysOfWeek.size < 7) add(repeatLabel)
+            }
+            return if (tags.isEmpty()) base else "$base (${tags.joinToString(", ")})"
         }
 }
 
@@ -296,6 +329,8 @@ data class AppSettings(
     val awayCloudRelay: Boolean = false,
     val userName: String = "",
     val circadianEnabled: Boolean = false,
+    val warmGlowEnabled: Boolean = false,
+    val brighterColors: Boolean = false,
 )
 
 data class RoomState(
@@ -330,7 +365,7 @@ data class RoomState(
         get() = devices.filter { it.placeId == activePlace.id }
 
     val availableRooms: List<String>
-        get() = placeDevices.map { it.room.ifBlank { "Bedroom" } }.distinct()
+        get() = roomSummaries.map { it.name }
 
     val roomSummaries: List<RoomSummary>
         get() {
@@ -471,22 +506,76 @@ data class RoomState(
 
     fun nudgeBrightness(delta: Int): RoomState {
         val next = (displayBrightness + delta).coerceIn(1, 100)
-        val updated = updateTargets { it.copy(isOn = true, brightness = next) }
+        return setBrightness(next)
+    }
+
+    fun setBrightness(value: Int): RoomState {
+        val clamped = value.coerceIn(1, 100)
+        val warmK = if (settings.warmGlowEnabled && displayRgb == null) {
+            warmGlowKelvinFor(clamped)
+        } else {
+            null
+        }
+        val updated = updateTargets { d ->
+            val nextK = if (settings.warmGlowEnabled && d.rgb == null && d.supportsKelvin) {
+                warmGlowKelvinFor(clamped, d.minKelvin, minOf(d.maxKelvin, 4200))
+            } else {
+                d.kelvin
+            }
+            d.copy(isOn = true, brightness = clamped, kelvin = nextK)
+        }
         return copy(
             power = true,
-            brightness = next,
+            brightness = clamped,
+            kelvin = warmK ?: kelvin,
             activeScene = null,
             devices = updated,
         )
     }
 
-    fun setBrightness(value: Int): RoomState {
-        val clamped = value.coerceIn(1, 100)
-        val updated = updateTargets { it.copy(isOn = true, brightness = clamped) }
+    fun applySceneToRoom(scene: ScenePreset, targetRoom: String?): RoomState {
+        if (targetRoom.isNullOrBlank()) {
+            val activePlaceId = activePlace.id
+            val updated = devices.map { d ->
+                if (d.placeId == activePlaceId) {
+                    val lo = d.minKelvin.coerceIn(2000, 6000)
+                    val hi = d.maxKelvin.coerceIn(lo + 200, 6500)
+                    d.copy(
+                        isOn = true,
+                        brightness = scene.brightness,
+                        kelvin = scene.kelvin.coerceIn(lo, hi),
+                        rgb = if (d.supportsColor) scene.rgb else null,
+                    )
+                } else d
+            }
+            return copy(
+                power = true,
+                brightness = scene.brightness,
+                kelvin = scene.kelvin,
+                activeRgb = scene.rgb,
+                activeScene = scene,
+                devices = updated,
+            )
+        }
+        val roomTargets = devicesInRoom(targetRoom)
+        if (roomTargets.isEmpty()) return this
+        val targetIds = roomTargets.map { it.id }.toSet()
+        val updated = devices.map { d ->
+            if (d.id in targetIds) {
+                d.copy(
+                    isOn = true,
+                    brightness = scene.brightness,
+                    kelvin = scene.kelvin.coerceIn(d.minKelvin, d.maxKelvin),
+                    rgb = if (d.supportsColor) scene.rgb else null,
+                )
+            } else d
+        }
         return copy(
             power = true,
-            brightness = clamped,
-            activeScene = null,
+            brightness = if (selectedRoom.equals(targetRoom, ignoreCase = true)) scene.brightness else brightness,
+            kelvin = if (selectedRoom.equals(targetRoom, ignoreCase = true)) scene.kelvin else kelvin,
+            activeRgb = if (selectedRoom.equals(targetRoom, ignoreCase = true)) scene.rgb else activeRgb,
+            activeScene = if (selectedRoom.equals(targetRoom, ignoreCase = true)) scene else activeScene,
             devices = updated,
         )
     }
@@ -539,7 +628,14 @@ data class RoomState(
     fun setDeviceBrightness(deviceId: String, value: Int): RoomState {
         val clamped = value.coerceIn(1, 100)
         val updated = devices.map { d ->
-            if (d.id == deviceId && d.isLight) d.copy(isOn = true, brightness = clamped) else d
+            if (d.id == deviceId && d.isLight) {
+                val nextK = if (settings.warmGlowEnabled && d.rgb == null && d.supportsKelvin) {
+                    warmGlowKelvinFor(clamped, d.minKelvin, minOf(d.maxKelvin, 4200))
+                } else {
+                    d.kelvin
+                }
+                d.copy(isOn = true, brightness = clamped, kelvin = nextK)
+            } else d
         }
         return copy(
             power = updated.filter { it.placeId == activePlace.id }.any { it.isOn },
@@ -580,7 +676,14 @@ data class RoomState(
         val clamped = value.coerceIn(1, 100)
         val targetIds = roomTargets.map { it.id }.toSet()
         val updated = devices.map { d ->
-            if (d.id in targetIds) d.copy(isOn = true, brightness = clamped) else d
+            if (d.id in targetIds) {
+                val nextK = if (settings.warmGlowEnabled && d.rgb == null && d.supportsKelvin) {
+                    warmGlowKelvinFor(clamped, d.minKelvin, minOf(d.maxKelvin, 4200))
+                } else {
+                    d.kelvin
+                }
+                d.copy(isOn = true, brightness = clamped, kelvin = nextK)
+            } else d
         }
         return copy(
             power = true,
@@ -610,6 +713,19 @@ data class RoomState(
     }
 
     companion object {
+        /**
+         * Warm Glow (dim-to-warm curve): lowers color temperature smoothly as brightness dims,
+         * mimicking halogen/filament warmth (1% -> ~2100 K, 50% -> ~2750 K, 100% -> ~4000 K).
+         */
+        fun warmGlowKelvinFor(brightness: Int, minKelvin: Int = 2100, maxKelvin: Int = 4000): Int {
+            val lo = minKelvin.coerceIn(1800, 3200)
+            val hi = maxKelvin.coerceIn(lo + 300, 6500)
+            val t = ((brightness.coerceIn(1, 100) - 1) / 99f)
+            val curved = t * t * 0.45f + t * 0.55f
+            val raw = lo + ((hi - lo) * curved)
+            return ((raw / 100f).toInt() * 100).coerceIn(lo, hi)
+        }
+
         fun circadianTarget(hourOfDay: Int): Pair<Int, Int> = when (hourOfDay) {
             in 6..11 -> 90 to 5000
             in 12..16 -> 100 to 4200

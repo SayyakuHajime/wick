@@ -47,6 +47,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,14 +70,18 @@ import dev.wick.app.domain.CustomMood
 import dev.wick.app.domain.LampForm
 import dev.wick.app.domain.RoomState
 import dev.wick.app.domain.ScenePreset
+import dev.wick.app.protocol.ProtocolCodec
 import dev.wick.app.ui.components.BrightnessArcDial
 import dev.wick.app.ui.components.DeviceDimmerCard
 import dev.wick.app.ui.components.GlassCircleButton
 import dev.wick.app.ui.components.SaveCustomMoodSheet
+import dev.wick.app.ui.components.WickBottomSheet
 import dev.wick.app.ui.components.WickGlyph
 import dev.wick.app.ui.components.WickIcon
 import dev.wick.app.ui.components.WickSegmentedBar
 import dev.wick.app.ui.components.WickSegmentedStyle
+import dev.wick.app.ui.components.WickSheetButton
+import dev.wick.app.ui.components.WickTextField
 import dev.wick.app.ui.components.springPressable
 import dev.wick.app.ui.theme.Feel
 import dev.wick.app.ui.theme.kelvinOrbColors
@@ -133,6 +138,8 @@ fun BedroomScreen(
     onCancelSleepTimer: () -> Unit = {},
     onSaveCustomMood: (String, Int, Int, Triple<Int, Int, Int>?, String?, String?) -> Unit = { _, _, _, _, _, _ -> },
     onApplyCustomMood: (CustomMood) -> Unit = {},
+    onToggleWarmGlow: () -> Unit = {},
+    onToggleBrighterColors: () -> Unit = {},
 ) {
     val c = wickColors
     val feel = rememberFeel()
@@ -152,6 +159,19 @@ fun BedroomScreen(
         mutableFloatStateOf(hsv[0])
     }
     var showSaveMoodDialog by remember { mutableStateOf(false) }
+    var showHexSheet by remember { mutableStateOf(false) }
+    val lightTargets = state.targetDevices.filter { it.isLight }
+    val canUseColor = lightTargets.isEmpty() || lightTargets.any { it.supportsColor }
+    val kelvinTargets = lightTargets.filter { it.supportsKelvin }
+    val canUseKelvin = lightTargets.isEmpty() || kelvinTargets.isNotEmpty()
+    val rawMinK = kelvinTargets.minOfOrNull { it.minKelvin } ?: 2000
+    val rawMaxK = kelvinTargets.maxOfOrNull { it.maxKelvin } ?: 6500
+    val minKelvinBound = rawMinK.coerceIn(2000, 6000)
+    val maxKelvinBound = rawMaxK.coerceIn(minKelvinBound + 200, 6500)
+    LaunchedEffect(canUseColor) {
+        if (!canUseColor && modeTab != 0) modeTab = 0
+    }
+    val effectiveModeTab = if (canUseColor) modeTab else 0
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -249,19 +269,21 @@ fun BedroomScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Direct-drag segmented pill track: White | Color
-                WickSegmentedBar(
-                    options = listOf("White" to 0, "Color" to 1),
-                    selected = modeTab,
-                    onSelect = { modeTab = it },
-                    style = WickSegmentedStyle.SOLID,
-                    height = 42.dp,
-                    fontSize = 13.sp,
-                    trackColor = if (c.isDark) Color(0xFF0C101B) else c.chip,
-                )
+                // Direct-drag segmented pill track: White | Color (auto-hidden for white-only bulbs)
+                if (canUseColor) {
+                    WickSegmentedBar(
+                        options = listOf("White" to 0, "Color" to 1),
+                        selected = modeTab,
+                        onSelect = { modeTab = it },
+                        style = WickSegmentedStyle.SOLID,
+                        height = 42.dp,
+                        fontSize = 13.sp,
+                        trackColor = if (c.isDark) Color(0xFF0C101B) else c.chip,
+                    )
+                }
 
                 AnimatedContent(
-                    targetState = modeTab,
+                    targetState = effectiveModeTab,
                     transitionSpec = {
                         val dir = if (targetState >= initialState) 1 else -1
                         (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
@@ -294,89 +316,93 @@ fun BedroomScreen(
                             onBrightnessChange = onBrightnessChange,
                         )
 
-                        // Continuous Kelvin bar (2000K..6500K), inset cleanly from screen edge
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 6.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
+                        // Continuous Kelvin bar + quick Kelvin swatches (only for kelvin-capable lights)
+                        if (canUseKelvin) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(10.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(
-                                                Color(0xFFEA580C),
-                                                Color(0xFFFDE68A),
-                                                Color(0xFFF8FAFC),
-                                                Color(0xFF93C5FD),
+                                    .padding(horizontal = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(10.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(
+                                                    Color(0xFFEA580C),
+                                                    Color(0xFFFDE68A),
+                                                    Color(0xFFF8FAFC),
+                                                    Color(0xFF93C5FD),
+                                                ),
                                             ),
                                         ),
+                                )
+                                Slider(
+                                    value = state.displayKelvin.coerceIn(minKelvinBound, maxKelvinBound).toFloat(),
+                                    onValueChange = {
+                                        val stepped = ((it / 100f).roundToInt() * 100).coerceIn(minKelvinBound, maxKelvinBound)
+                                        if (stepped != state.displayKelvin) feel(Feel.TICK)
+                                        onKelvinChange(stepped)
+                                    },
+                                    valueRange = minKelvinBound.toFloat()..maxKelvinBound.toFloat(),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = Color.White,
+                                        activeTrackColor = Color.Transparent,
+                                        inactiveTrackColor = Color.Transparent,
                                     ),
-                            )
-                            Slider(
-                                value = state.displayKelvin.toFloat(),
-                                onValueChange = {
-                                    val stepped = ((it / 100f).roundToInt() * 100).coerceIn(2000, 6500)
-                                    if (stepped != state.displayKelvin) feel(Feel.TICK)
-                                    onKelvinChange(stepped)
-                                },
-                                valueRange = 2000f..6500f,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = SliderDefaults.colors(
-                                    thumbColor = Color.White,
-                                    activeTrackColor = Color.Transparent,
-                                    inactiveTrackColor = Color.Transparent,
-                                ),
-                            )
-                        }
+                                )
+                            }
 
-                        // 4 visual Kelvin swatch pills
-                        val stops = listOf(
-                            2100 to Color(0xFFEA580C),
-                            2700 to Color(0xFFF59E0B),
-                            3500 to Color(0xFFEAB308),
-                            5000 to Color(0xFF3B82F6),
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            stops.forEach { (k, dotColor) ->
-                                val active = state.displayPower &&
-                                    state.displayRgb == null &&
-                                    abs(state.displayKelvin - k) <= 150
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(46.dp)
-                                        .clip(CircleShape)
-                                        .background(if (active) c.actionBg else c.chip)
-                                        .border(1.dp, if (active) Color.Transparent else c.chipBorder, CircleShape)
-                                        .springPressable {
-                                            feel(Feel.TICK)
-                                            onKelvinChange(k)
-                                        },
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Box(
+                            // 4 visual Kelvin swatch pills clamped to detected hardware limits
+                            val rawStops = listOf(
+                                2100 to Color(0xFFEA580C),
+                                2700 to Color(0xFFF59E0B),
+                                3500 to Color(0xFFEAB308),
+                                5000 to Color(0xFF3B82F6),
+                            )
+                            val stops = rawStops.map { (k, col) -> k.coerceIn(minKelvinBound, maxKelvinBound) to col }
+                                .distinctBy { it.first }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                stops.forEach { (k, dotColor) ->
+                                    val active = state.displayPower &&
+                                        state.displayRgb == null &&
+                                        abs(state.displayKelvin - k) <= 150
+                                    Row(
                                         modifier = Modifier
-                                            .size(11.dp)
+                                            .weight(1f)
+                                            .height(46.dp)
                                             .clip(CircleShape)
-                                            .background(dotColor)
-                                            .border(1.dp, Color(0x400F172A), CircleShape),
-                                    )
-                                    Spacer(Modifier.width(5.dp))
-                                    Text(
-                                        text = "$k",
-                                        color = if (active) c.actionInk else c.ink,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
+                                            .background(if (active) c.actionBg else c.chip)
+                                            .border(1.dp, if (active) Color.Transparent else c.chipBorder, CircleShape)
+                                            .springPressable {
+                                                feel(Feel.TICK)
+                                                onKelvinChange(k)
+                                            },
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(11.dp)
+                                                .clip(CircleShape)
+                                                .background(dotColor)
+                                                .border(1.dp, Color(0x400F172A), CircleShape),
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = "$k",
+                                            color = if (active) c.actionInk else c.ink,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -446,6 +472,27 @@ fun BedroomScreen(
                                     style = TextStyle(fontFeatureSettings = "tnum"),
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .height(32.dp)
+                                    .clip(CircleShape)
+                                    .background(c.chip)
+                                    .border(1.dp, c.chipBorder, CircleShape)
+                                    .springPressable {
+                                        feel(Feel.TICK)
+                                        showHexSheet = true
+                                    }
+                                    .padding(horizontal = 11.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "#HEX",
+                                    color = c.ink,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
                                 )
                             }
                         }
@@ -586,6 +633,59 @@ fun BedroomScreen(
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                             )
+                        }
+                    }
+                    if (effectiveModeTab == 0 && canUseKelvin) {
+                        item(key = "warm_glow_pill") {
+                            val active = state.settings.warmGlowEnabled
+                            Row(
+                                modifier = Modifier
+                                    .heightIn(min = 34.dp)
+                                    .clip(CircleShape)
+                                    .background(if (active) c.amber.container else c.chip)
+                                    .border(1.dp, if (active) c.amber.accent else c.chipBorder, CircleShape)
+                                    .springPressable {
+                                        feel(Feel.TICK)
+                                        onToggleWarmGlow()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Text(
+                                    text = if (active) "Warm Glow on" else "Warm Glow",
+                                    color = if (active) c.amber.accent else c.inkSoft,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    } else if (effectiveModeTab == 1 && canUseColor) {
+                        item(key = "brighter_colors_pill") {
+                            val active = state.settings.brighterColors
+                            Row(
+                                modifier = Modifier
+                                    .heightIn(min = 34.dp)
+                                    .clip(CircleShape)
+                                    .background(if (active) c.amber.container else c.chip)
+                                    .border(1.dp, if (active) c.amber.accent else c.chipBorder, CircleShape)
+                                    .springPressable {
+                                        feel(Feel.TICK)
+                                        onToggleBrighterColors()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Text(
+                                    text = if (active) "Brighter on" else "Brighter",
+                                    color = if (active) c.amber.accent else c.inkSoft,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                     if (state.customMoods.isNotEmpty()) {
@@ -782,6 +882,67 @@ fun BedroomScreen(
             },
             onDismiss = { showSaveMoodDialog = false },
         )
+    }
+
+    if (showHexSheet) {
+        val currentRgb = state.displayRgb ?: Triple(0xFF, 0x6B, 0x4A)
+        var hexDraft by remember { mutableStateOf("#%02X%02X%02X".format(currentRgb.first, currentRgb.second, currentRgb.third)) }
+        val parsedRgb = ProtocolCodec.parseHexRgb(hexDraft)
+        WickBottomSheet(
+            title = "Enter hex color",
+            subtitle = "Use any 6-digit RGB hex code (for example #FF6B4A)",
+            onDismiss = { showHexSheet = false },
+            footer = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    WickSheetButton(
+                        label = "Cancel",
+                        primary = false,
+                        onClick = { showHexSheet = false },
+                        modifier = Modifier.weight(1f),
+                    )
+                    WickSheetButton(
+                        label = "Apply color",
+                        enabled = parsedRgb != null,
+                        onClick = {
+                            if (parsedRgb != null) {
+                                val hsv = FloatArray(3)
+                                AndroidColor.RGBToHSV(parsedRgb.first, parsedRgb.second, parsedRgb.third, hsv)
+                                hue = hsv[0]
+                                onRgbChange(parsedRgb.first, parsedRgb.second, parsedRgb.third)
+                                showHexSheet = false
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            },
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(
+                            parsedRgb?.let { Color(it.first, it.second, it.third) } ?: c.chip,
+                        )
+                        .border(1.5.dp, c.chipBorder, CircleShape),
+                )
+                WickTextField(
+                    value = hexDraft,
+                    onValueChange = { if (it.length <= 7) hexDraft = it.uppercase() },
+                    label = "Hex code",
+                    placeholder = "#FF6B4A",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
     }
 }
 

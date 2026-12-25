@@ -271,6 +271,7 @@ fun RoutinesScreen(
     if (showAddSheet) {
         RoutineEditorSheet(
             initial = null,
+            availableRooms = state.availableRooms,
             onDismiss = { showAddSheet = false },
             onSave = { item ->
                 onAddRoutine(item)
@@ -283,6 +284,7 @@ fun RoutinesScreen(
     editingRoutine?.let { routine ->
         RoutineEditorSheet(
             initial = routine,
+            availableRooms = state.availableRooms,
             onDismiss = { editingRoutine = null },
             onSave = { updated ->
                 onUpdateRoutine(updated)
@@ -465,6 +467,7 @@ private fun RoutineCard(
 @Composable
 private fun RoutineEditorSheet(
     initial: RoutineItem?,
+    availableRooms: List<String>,
     onDismiss: () -> Unit,
     onSave: (RoutineItem) -> Unit,
     onRemove: (() -> Unit)?,
@@ -476,6 +479,7 @@ private fun RoutineEditorSheet(
     var time by remember(initial?.id) { mutableStateOf(initial?.timeLabel ?: "19:30") }
     var selectedScene by remember(initial?.id) { mutableStateOf(initial?.scene ?: ScenePreset.COZY) }
     var daysOfWeek by remember(initial?.id) { mutableStateOf(initial?.daysOfWeek ?: emptySet()) }
+    var targetRoom by remember(initial?.id) { mutableStateOf(initial?.targetRoom) }
 
     val quickScenes = listOf(
         ScenePreset.WAKE_UP,
@@ -542,6 +546,7 @@ private fun RoutineEditorSheet(
                                 minute = m,
                                 scene = selectedScene,
                                 daysOfWeek = daysOfWeek,
+                                targetRoom = targetRoom,
                             )
                         } else {
                             RoutineItem(
@@ -550,6 +555,7 @@ private fun RoutineEditorSheet(
                                 minute = m,
                                 scene = selectedScene,
                                 daysOfWeek = daysOfWeek,
+                                targetRoom = targetRoom,
                             )
                         }
                         onSave(result)
@@ -571,6 +577,66 @@ private fun RoutineEditorSheet(
             label = "Time (24h HH:MM)",
             placeholder = "19:30",
         )
+
+        val initialTarget = initial?.targetRoom?.takeIf { it.isNotBlank() }
+        val roomChoices = buildList {
+            addAll(availableRooms)
+            val extra = (targetRoom ?: initialTarget)?.takeIf { it.isNotBlank() }
+            if (extra != null && none { it.equals(extra, ignoreCase = true) }) {
+                add(extra)
+            }
+        }
+        if (roomChoices.size >= 2 || targetRoom != null || initialTarget != null) {
+            Text("Target room", color = c.inkSoft, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item(key = "room_whole_home") {
+                    val active = targetRoom == null
+                    Box(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(CircleShape)
+                            .background(if (active) c.amber.container else c.chip)
+                            .border(1.dp, if (active) c.amber.accent else c.chipBorder, CircleShape)
+                            .springPressable {
+                                feel(Feel.TICK)
+                                targetRoom = null
+                            }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Whole home",
+                            color = if (active) c.amber.accent else c.inkSoft,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                items(roomChoices, key = { "room_$it" }) { roomName ->
+                    val active = targetRoom.equals(roomName, ignoreCase = true)
+                    Box(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(CircleShape)
+                            .background(if (active) c.amber.container else c.chip)
+                            .border(1.dp, if (active) c.amber.accent else c.chipBorder, CircleShape)
+                            .springPressable {
+                                feel(Feel.TICK)
+                                targetRoom = roomName
+                            }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = roomName,
+                            color = if (active) c.amber.accent else c.inkSoft,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
 
         Text("Preset", color = c.inkSoft, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
