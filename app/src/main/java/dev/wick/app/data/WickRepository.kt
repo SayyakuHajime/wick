@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Single source of truth coordinating optimistic local-LAN lighting commands,
@@ -58,6 +59,7 @@ class WickRepository(private val context: Context) {
     private var lastAutoSyncMs: Long = 0L
     private var lastMacRecoveryMs: Long = 0L
     private val macRecoveryMutex = Mutex()
+    private val widgetCommandSeq = AtomicLong(0L)
     private var persistJob: Job? = null
     private var scrubDispatchJob: Job? = null
     private var lastScrubSendMs: Long = 0L
@@ -758,55 +760,122 @@ class WickRepository(private val context: Context) {
         }
     }
 
-    /** Executes a direct widget action synchronously inside BroadcastReceiver.goAsync() */
+    /**
+     * Executes a direct widget action with zero-wait UDP dispatch:
+     * 1. Computes optimistic state in memory (<0.1ms) without triggering redundant mutate() widget rebuilds.
+     * 2. Blasts the LAN UDP packet AND updates the widget concurrently (0ms wait behind RemoteViews IPC).
+     * 3. Skips the second AppWidgetManager redraw completely on the happy path (no double-flash or launcher throttle).
+     */
     suspend fun executeWidgetCommand(actionKind: String, payload: String?): RoomState {
-        val optimistic = when (actionKind) {
-            "power" -> mutate { it.toggleMasterPower().copy(widgetLinkState = WidgetLinkState.SENDING) }
-            "scene" -> {
-                val preset = ScenePreset.byId(payload) ?: ScenePreset.EVENING
-                mutate { it.applyScene(preset).copy(widgetLinkState = WidgetLinkState.SENDING) }
+        val seq = widgetCommandSeq.incrementAndGet()
+        val prev = _state.value
+        val wasOfflineOrRetrying = actionKind == "retry" || prev.widgetLinkState != WidgetLinkState.SYNCED
+        val optimisticLinkState = if (wasOfflineOrRetrying) WidgetLinkState.SENDING else WidgetLinkState.SYNCED
+
+        var optimistic = prev
+        _state.update { current ->
+            optimistic = when (actionKind) {
+                "power" -> current.toggleMasterPower().copy(widgetLinkState = optimisticLinkState)
+                "scene" -> {
+                    val preset = ScenePreset.byId(payload) ?: ScenePreset.EVENING
+                    current.applyScene(preset).copy(widgetLinkState = optimisticLinkState)
+                }
+                "nudge" -> {
+                    val delta = payload?.toIntOrNull() ?: 15
+                    current.nudgeBrightness(delta).copy(widgetLinkState = optimisticLinkState)
+                }
+                "retry" -> current.copy(widgetLinkState = WidgetLinkState.SENDING)
+                else -> current
             }
-            "nudge" -> {
-                val delta = payload?.toIntOrNull() ?: 15
-                mutate { it.nudgeBrightness(delta).copy(widgetLinkState = WidgetLinkState.SENDING) }
-            }
-            "retry" -> mutate { it.copy(widgetLinkState = WidgetLinkState.SENDING) }
-            else -> _state.value
+            optimistic
         }
 
-        WickWidgetRenderer.updateAllWidgets(appContext, optimistic)
-
-        val cmd = LightCommand(
-            power = optimistic.displayPower,
-            brightness = optimistic.displayBrightness,
-            kelvin = optimistic.displayKelvin,
-            sceneId = optimistic.activeScene?.wizSceneId,
-            rgb = optimistic.displayRgb,
-            speed = if (optimistic.activeScene?.isDynamic == true) optimistic.dynamicSpeed else null,
+        val cmd = enrichWhiteBlend(
+            LightCommand(
+                power = optimistic.displayPower,
+                brightness = optimistic.displayBrightness,
+                kelvin = if (optimistic.displayRgb == null) optimistic.displayKelvin else null,
+                sceneId = optimistic.activeScene?.wizSceneId,
+                rgb = optimistic.displayRgb,
+                speed = if (optimistic.activeScene?.isDynamic == true) optimistic.dynamicSpeed else null,
+            ),
         )
         val targets = optimistic.placeDevices
-        val results = sendToAllDevices(targets, cmd)
+
+        var recoveredAnyIp = false
+        val results = coroutineScope {
+            // Priority 1: Fire UDP packet IMMEDIATELY at t = 0ms (never wait for RemoteViews or SharedPreferences)
+            val networkDeferred = async {
+                var res = sendToAllDevices(targets, cmd)
+                val failedWizIds = res
+                    .filterNot { it.delivered }
+                    .map { it.deviceId }
+                    .filter { id ->
+                        targets.any { it.id == id && it.protocol == ProtocolKind.WIZ_UDP && it.macAddress.isNotBlank() }
+                    }
+                    .toSet()
+                if (failedWizIds.isNotEmpty() && seq == widgetCommandSeq.get()) {
+                    val recovered = recoverMissingWizIps(failedWizIds, force = true)
+                    if (recovered.isNotEmpty()) {
+                        recoveredAnyIp = true
+                        val retryResults = sendToAllDevices(recovered, cmd)
+                        val retryMap = retryResults.associateBy { it.deviceId }
+                        res = res.map { retryMap[it.deviceId] ?: it }
+                    }
+                }
+                res
+            }
+
+            // Priority 2: Update widget visually + persist latest state in parallel (single-bucket, 0 PendingIntent IPCs)
+            launch {
+                val snapshot = _state.value
+                WickWidgetRenderer.updateAllWidgets(appContext, snapshot)
+                store.save(snapshot)
+            }
+
+            networkDeferred.await()
+        }
+
+        // If the user tapped again while this command was in flight, let the newer tap own the final state
+        if (seq != widgetCommandSeq.get()) {
+            return _state.value
+        }
+
         val anyRealConfigured = targets.any {
             (it.protocol == ProtocolKind.WIZ_UDP && it.ipAddress.isNotBlank()) ||
                 it.tuyaLocalKey.isNotBlank()
         }
         val anyDelivered = results.any { it.delivered }
-        val finalState = mutate { current ->
-            val linkState = when {
-                anyDelivered -> WidgetLinkState.SYNCED
-                anyRealConfigured -> WidgetLinkState.OFFLINE
-                else -> WidgetLinkState.SYNCED
-            }
-            current.copy(
-                widgetLinkState = linkState,
-                lastSyncedLabel = when {
-                    anyDelivered -> "LAN (${results.first { it.delivered }.latencyMs} ms)"
-                    anyRealConfigured -> "No reply on Wi-Fi"
-                    else -> "Saved"
-                },
-            )
+        val targetLinkState = when {
+            anyDelivered -> WidgetLinkState.SYNCED
+            anyRealConfigured -> WidgetLinkState.OFFLINE
+            else -> WidgetLinkState.SYNCED
         }
-        WickWidgetRenderer.updateAllWidgets(appContext, finalState)
+        val offlineNow = anyRealConfigured && !anyDelivered
+        val syncedLabel = when {
+            anyDelivered -> "LAN (${results.first { it.delivered }.latencyMs} ms)"
+            anyRealConfigured -> "No reply on Wi-Fi"
+            else -> "Saved"
+        }
+
+        var finalState = _state.value
+        _state.update { current ->
+            finalState = current.copy(
+                isOffline = offlineNow,
+                widgetLinkState = targetLinkState,
+                lastSyncedLabel = syncedLabel,
+            )
+            finalState
+        }
+
+        // Only trigger a second widget IPC if visual link status actually changed (offline / recovered) or IP healed
+        val visualChanged = targetLinkState != optimistic.widgetLinkState || recoveredAnyIp
+        if (visualChanged) {
+            store.save(finalState)
+            WickWidgetRenderer.updateAllWidgets(appContext, finalState)
+        } else if (finalState.isOffline != optimistic.isOffline) {
+            store.save(finalState)
+        }
         return finalState
     }
 

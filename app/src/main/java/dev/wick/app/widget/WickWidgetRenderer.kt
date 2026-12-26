@@ -18,6 +18,7 @@ import dev.wick.app.domain.SkyTheme
 import dev.wick.app.domain.WidgetLinkState
 import dev.wick.app.domain.WidgetShortcut
 import dev.wick.app.domain.WidgetSize
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Direct AppWidgetManager RemoteViews renderer supporting ANY resized widget dimension (2x1 through 5x4+).
@@ -47,6 +48,20 @@ object WickWidgetRenderer {
         val subtitleId: Int? = null,
     )
 
+    private val openAppIntentCache = ConcurrentHashMap<Int, PendingIntent>()
+    private val actionIntentCache = ConcurrentHashMap<Int, Pair<String, PendingIntent>>()
+
+    private val sizeBreakpoints: List<Pair<Pair<Float, Float>, ResponsiveBucket>> = listOf(
+        (110f to 56f) to ResponsiveBucket.MINI_2X1,
+        (210f to 56f) to ResponsiveBucket.STRIP_4X1,
+        (110f to 120f) to ResponsiveBucket.COMPACT_2X2,
+        (220f to 120f) to ResponsiveBucket.COMMAND_4X2,
+        (220f to 190f) to ResponsiveBucket.COMMAND_4X2_TALL,
+        (110f to 270f) to ResponsiveBucket.TALL_2X3,
+        (220f to 280f) to ResponsiveBucket.DECK_4X3,
+        (220f to 410f) to ResponsiveBucket.DECK_4X4,
+    )
+
     /** Pure breakpoint resolver for any launcher width x height in dp. */
     fun resolveResponsiveBucket(
         widthDp: Int,
@@ -66,6 +81,31 @@ object WickWidgetRenderer {
             heightDp < 270 -> if (widthDp < 220) ResponsiveBucket.COMPACT_2X2 else ResponsiveBucket.COMMAND_4X2
             else -> if (widthDp < 220) ResponsiveBucket.TALL_2X3 else ResponsiveBucket.DECK_4X4
         }
+    }
+
+    /**
+     * Matches Android 12+ RemoteViews(sizeMap) selection logic for an exact launcher SizeF,
+     * so widget updates build ONLY the 1 active layout instead of all 8 buckets every tap.
+     */
+    fun resolveExactBucket(
+        widthDp: Float,
+        heightDp: Float,
+        fallback: WidgetSize = WidgetSize.COMMAND_4X2,
+    ): ResponsiveBucket {
+        if (widthDp <= 0f || heightDp <= 0f) {
+            return resolveResponsiveBucket(0, 0, fallback)
+        }
+        val fitting = sizeBreakpoints.filter { (dims, _) ->
+            dims.first <= widthDp + 1f && dims.second <= heightDp + 1f
+        }
+        if (fitting.isNotEmpty()) {
+            return fitting.maxBy { (dims, _) -> dims.first * dims.second }.second
+        }
+        return sizeBreakpoints.minBy { (dims, _) ->
+            val dw = dims.first - widthDp
+            val dh = dims.second - heightDp
+            dw * dw + dh * dh
+        }.second
     }
 
     fun updateAllWidgets(context: Context, state: RoomState) {
@@ -110,22 +150,28 @@ object WickWidgetRenderer {
         state: RoomState,
     ): RemoteViews {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val sizeMap = linkedMapOf(
-                SizeF(110f, 56f) to buildViewsForBucket(context, ResponsiveBucket.MINI_2X1, state),
-                SizeF(210f, 56f) to buildViewsForBucket(context, ResponsiveBucket.STRIP_4X1, state),
-                SizeF(110f, 120f) to buildViewsForBucket(context, ResponsiveBucket.COMPACT_2X2, state),
-                SizeF(220f, 120f) to buildViewsForBucket(context, ResponsiveBucket.COMMAND_4X2, state),
-                SizeF(220f, 190f) to buildViewsForBucket(context, ResponsiveBucket.COMMAND_4X2_TALL, state),
-                SizeF(110f, 270f) to buildViewsForBucket(context, ResponsiveBucket.TALL_2X3, state),
-                SizeF(220f, 280f) to buildViewsForBucket(context, ResponsiveBucket.DECK_4X3, state),
-                SizeF(220f, 410f) to buildViewsForBucket(context, ResponsiveBucket.DECK_4X4, state),
-            )
-            return RemoteViews(sizeMap)
+            @Suppress("DEPRECATION")
+            val reportedSizes: List<SizeF>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                options?.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java)
+            } else {
+                options?.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+            }
+            if (!reportedSizes.isNullOrEmpty()) {
+                val mapped = reportedSizes.map { sz -> sz to resolveExactBucket(sz.width, sz.height, fallbackSize) }
+                val distinctBuckets = mapped.map { it.second }.distinct()
+                if (distinctBuckets.size == 1) {
+                    return buildViewsForBucket(context, distinctBuckets.first(), state)
+                }
+                val builtByBucket = distinctBuckets.associateWith { b -> buildViewsForBucket(context, b, state) }
+                val sizeMap = linkedMapOf<SizeF, RemoteViews>()
+                mapped.forEach { (sz, b) -> sizeMap[sz] = builtByBucket.getValue(b) }
+                return RemoteViews(sizeMap)
+            }
         }
 
         val minW = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
         val minH = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
-        val bucket = resolveResponsiveBucket(minW, minH, fallbackSize)
+        val bucket = resolveExactBucket(minW.toFloat(), minH.toFloat(), fallbackSize)
         return buildViewsForBucket(context, bucket, state)
     }
 
@@ -167,12 +213,15 @@ object WickWidgetRenderer {
             rv.setViewVisibility(R.id.wgt_ambient_glow, View.GONE)
         }
 
-        val openAppIntent = PendingIntent.getActivity(
-            context,
-            900 + bucket.ordinal,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        val openAppIntent = openAppIntentCache.computeIfAbsent(bucket.ordinal) {
+            val appCtx = context.applicationContext
+            PendingIntent.getActivity(
+                appCtx,
+                900 + bucket.ordinal,
+                Intent(appCtx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
         rv.setOnClickPendingIntent(R.id.wgt_header_tap, openAppIntent)
 
         // Kelvin or active RGB orb
@@ -467,17 +516,24 @@ object WickWidgetRenderer {
         kind: String,
         payload: String?,
     ): PendingIntent {
-        val intent = Intent(context, WickWidgetReceiver::class.java).apply {
+        val signature = "$kind|${payload.orEmpty()}"
+        actionIntentCache[requestCode]?.let { (cachedSig, cachedPi) ->
+            if (cachedSig == signature) return cachedPi
+        }
+        val appCtx = context.applicationContext
+        val intent = Intent(appCtx, WickWidgetReceiver::class.java).apply {
             action = WickWidgetReceiver.ACTION_WIDGET_COMMAND
             addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             putExtra(WickWidgetReceiver.EXTRA_KIND, kind)
             putExtra(WickWidgetReceiver.EXTRA_PAYLOAD, payload)
         }
-        return PendingIntent.getBroadcast(
-            context,
+        val fresh = PendingIntent.getBroadcast(
+            appCtx,
             requestCode,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        actionIntentCache[requestCode] = signature to fresh
+        return fresh
     }
 }

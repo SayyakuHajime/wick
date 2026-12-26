@@ -36,4 +36,20 @@ class WidgetResponsiveTest {
             WickWidgetRenderer.resolveResponsiveBucket(0, 0, WidgetSize.COMPACT_2X2),
         )
     }
+
+    @Test
+    fun exactBucketResolverMatchesAllEightOneUiAndPixelSizes() {
+        assertEquals(ResponsiveBucket.MINI_2X1, WickWidgetRenderer.resolveExactBucket(156f, 75f))
+        assertEquals(ResponsiveBucket.STRIP_4X1, WickWidgetRenderer.resolveExactBucket(340f, 75f))
+        assertEquals(ResponsiveBucket.COMPACT_2X2, WickWidgetRenderer.resolveExactBucket(160f, 175f))
+        assertEquals(ResponsiveBucket.COMMAND_4X2, WickWidgetRenderer.resolveExactBucket(340f, 160f))
+        assertEquals(ResponsiveBucket.COMMAND_4X2_TALL, WickWidgetRenderer.resolveExactBucket(340f, 210f))
+        assertEquals(ResponsiveBucket.TALL_2X3, WickWidgetRenderer.resolveExactBucket(160f, 300f))
+        assertEquals(ResponsiveBucket.DECK_4X3, WickWidgetRenderer.resolveExactBucket(340f, 320f))
+        assertEquals(ResponsiveBucket.DECK_4X4, WickWidgetRenderer.resolveExactBucket(340f, 440f))
+        assertEquals(
+            ResponsiveBucket.STRIP_4X1,
+            WickWidgetRenderer.resolveExactBucket(0f, 0f, WidgetSize.STRIP_4X1),
+        )
+    }
 }

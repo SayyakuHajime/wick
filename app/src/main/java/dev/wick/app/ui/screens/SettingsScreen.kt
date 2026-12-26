@@ -4,8 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -38,8 +36,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,6 +72,7 @@ fun SettingsScreen(
     onRenameActivePlace: (String) -> Unit,
     onToggleCircadian: () -> Unit,
     onToggleWarmGlow: () -> Unit = {},
+    onToggleBrighterColors: () -> Unit = {},
     onSelectSkyTheme: (SkyTheme) -> Unit,
     onSelectMotion: (MotionPreset) -> Unit,
     onToggleSolidGlass: () -> Unit,
@@ -93,6 +94,27 @@ fun SettingsScreen(
 
     var batteryUnrestricted by remember { mutableStateOf(checkBatteryUnrestricted()) }
 
+    fun openBatteryReliability() {
+        val appDetails = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}"),
+        )
+        if (batteryUnrestricted) {
+            onToast("Unrestricted battery is already enabled")
+            runCatching { context.startActivity(appDetails) }
+        } else {
+            val pkgIntent = Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:${context.packageName}"),
+            )
+            runCatching { context.startActivity(pkgIntent) }
+                .onFailure {
+                    runCatching { context.startActivity(appDetails) }
+                        .onFailure { onToast("Open Android Settings -> Apps -> Wicklux -> Battery") }
+                }
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -106,13 +128,14 @@ fun SettingsScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 44.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Header
+        // Header with live LAN status pill
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 GlassCircleButton(
                     glyph = WickGlyph.BACK,
@@ -122,39 +145,141 @@ fun SettingsScreen(
                 Text(
                     text = "Settings",
                     color = c.ink,
-                    fontSize = 22.sp,
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.size(48.dp))
+                val statusAccent = when {
+                    state.isOffline && state.isVpnActive -> c.amber.accent
+                    state.isOffline -> c.tomatoTone.accent
+                    else -> c.jade.accent
+                }
+                val statusLabel = when {
+                    state.isOffline && state.isVpnActive -> "VPN"
+                    state.isOffline -> "Offline"
+                    else -> "Wi-Fi"
+                }
+                Row(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(CircleShape)
+                        .background(c.card)
+                        .border(1.dp, c.cardBorder, CircleShape)
+                        .springPressable {
+                            feel(Feel.TICK)
+                            onRetryConnection()
+                        }
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(statusAccent),
+                    )
+                    Text(
+                        text = statusLabel,
+                        color = c.ink,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
         }
 
-        // Section 1: Home & Lighting
+        // Contextual top prompt when Android battery optimization is still throttling background widgets
+        if (!batteryUnrestricted) {
+            item(key = "battery_callout") {
+                val calloutShape = RoundedCornerShape(22.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(calloutShape)
+                        .background(c.amber.container)
+                        .border(1.dp, c.amber.border, calloutShape)
+                        .springPressable(isCard = true) {
+                            feel(Feel.TICK)
+                            openBatteryReliability()
+                        }
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SettingsIconBadge(glyph = WickGlyph.BELL, tint = c.amber.accent)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "Keep widgets instant",
+                            color = c.ink,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                        Text(
+                            text = "Allow unrestricted battery so home widgets stay online",
+                            color = c.inkSoft,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.5.sp,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(CircleShape)
+                            .background(c.amber.accent)
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Allow",
+                            color = Color(0xFF0B0E17),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Section 1: Compact 2-column Personalize Bento (Greeting + Active place)
         item {
-            SettingsSection(label = "HOME & LIGHTING") {
-                SettingsRow(
-                    glyph = WickGlyph.SPARK,
-                    iconTint = c.amber.accent,
-                    title = "Greeting name",
-                    trailingValue = state.settings.userName.ifBlank { "Time only" },
-                    onClick = { showNameSheet = true },
-                )
-                SettingsHairline()
-                SettingsRow(
-                    glyph = WickGlyph.HOME,
-                    iconTint = c.sky.accent,
-                    title = "Active place",
-                    trailingValue = state.homeName,
-                    onClick = { showPlaceSheet = true },
-                )
-                SettingsHairline()
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSectionHeader("PERSONALIZE")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SettingsBentoTile(
+                        glyph = WickGlyph.SPARK,
+                        iconTint = c.amber.accent,
+                        label = "Greeting",
+                        value = state.settings.userName.ifBlank { "Time only" },
+                        onClick = { showNameSheet = true },
+                        modifier = Modifier.weight(1f),
+                    )
+                    SettingsBentoTile(
+                        glyph = WickGlyph.HOME,
+                        iconTint = c.sky.accent,
+                        label = "Active place",
+                        value = state.homeName,
+                        onClick = { showPlaceSheet = true },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        // Section 2: Lighting Behavior
+        item {
+            SettingsSection(label = "LIGHTING") {
                 SettingsToggleItem(
                     glyph = WickGlyph.SUN,
                     iconTint = c.peach.accent,
                     title = "Circadian warmth",
-                    subtitle = "Match warmth to time of day when turning on",
+                    subtitle = "Match warmth to time of day on wake",
                     checked = state.settings.circadianEnabled,
                     accent = c.amber.accent,
                     onToggle = onToggleCircadian,
@@ -164,17 +289,27 @@ fun SettingsScreen(
                     glyph = WickGlyph.LAMP,
                     iconTint = c.amber.accent,
                     title = "Warm Glow",
-                    subtitle = "Shift light warmer automatically as you dim",
+                    subtitle = "Shift warmer automatically as you dim",
                     checked = state.settings.warmGlowEnabled,
                     accent = c.amber.accent,
                     onToggle = onToggleWarmGlow,
                 )
+                SettingsHairline()
+                SettingsToggleItem(
+                    glyph = WickGlyph.SPARK,
+                    iconTint = c.plum.accent,
+                    title = "Brighter colors",
+                    subtitle = "Blend white LED for punchier WiZ RGB",
+                    checked = state.settings.brighterColors,
+                    accent = c.plum.accent,
+                    onToggle = onToggleBrighterColors,
+                )
             }
         }
 
-        // Section 2: Appearance
+        // Section 3: Appearance & Feel
         item {
-            SettingsSection(label = "APPEARANCE") {
+            SettingsSection(label = "APPEARANCE & FEEL") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -208,24 +343,31 @@ fun SettingsScreen(
                         },
                     )
                 }
-            }
-        }
-
-        // Section 3: Feel & Dock
-        item {
-            SettingsSection(label = "FEEL & DOCK") {
+                SettingsHairline(insetStart = false)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        text = "Spring physics",
-                        color = c.ink,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Spring physics",
+                            color = c.ink,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Drag or tap",
+                            color = c.inkMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                     WickSegmentedBar(
                         options = MotionPreset.entries.map { it.label to it },
                         selected = state.settings.motionPreset,
@@ -235,12 +377,12 @@ fun SettingsScreen(
                         fontSize = 12.5.sp,
                     )
                 }
-                SettingsHairline()
+                SettingsHairline(insetStart = false)
                 SettingsToggleItem(
                     glyph = WickGlyph.WIDGETS,
                     iconTint = c.sky.accent,
                     title = "Solid Glass Dock",
-                    subtitle = "Higher contrast for the floating bottom bar",
+                    subtitle = "Higher contrast for the floating bar",
                     checked = state.settings.solidGlass,
                     accent = c.sky.accent,
                     onToggle = onToggleSolidGlass,
@@ -268,25 +410,14 @@ fun SettingsScreen(
                     subtitle = if (batteryUnrestricted) {
                         "Unrestricted, widgets stay instant"
                     } else {
-                        "Allow unrestricted battery so widgets never stall"
+                        "Set battery to Unrestricted for widgets"
                     },
-                    trailingValue = if (batteryUnrestricted) "Ready" else "Fix",
-                    trailingHighlight = !batteryUnrestricted,
+                    badgeText = if (batteryUnrestricted) "Ready" else "Fix",
+                    badgeAccent = if (batteryUnrestricted) c.jade.accent else c.amber.accent,
+                    badgeContainer = if (batteryUnrestricted) c.jade.container else c.amber.container,
                     onClick = {
-                        if (batteryUnrestricted) {
-                            onToast("Wicklux already has unrestricted background access")
-                        } else {
-                            val pkgIntent = Intent(
-                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                Uri.parse("package:${context.packageName}"),
-                            )
-                            val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                            runCatching { context.startActivity(pkgIntent) }
-                                .onFailure {
-                                    runCatching { context.startActivity(fallback) }
-                                        .onFailure { onToast("Open Android Battery settings for Wicklux") }
-                                }
-                        }
+                        feel(Feel.TICK)
+                        openBatteryReliability()
                     },
                 )
                 SettingsHairline()
@@ -295,30 +426,36 @@ fun SettingsScreen(
                     iconTint = c.sky.accent,
                     title = "Sync lamps on Wi-Fi",
                     subtitle = "Last synced ${state.lastSyncedLabel}",
-                    onClick = onRetryConnection,
+                    badgeText = "Sync",
+                    badgeAccent = c.sky.accent,
+                    badgeContainer = c.sky.container,
+                    onClick = {
+                        feel(Feel.TICK)
+                        onRetryConnection()
+                    },
                 )
             }
         }
 
-        // Footer
+        // Quiet Version Footer
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp),
+                    .padding(top = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = "Wicklux ${BuildConfig.VERSION_NAME}",
                     color = c.inkSoft,
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
                     text = "Open-source MIT, local Wi-Fi first",
                     color = c.inkMuted,
-                    fontSize = 11.5.sp,
+                    fontSize = 11.sp,
                 )
             }
         }
@@ -330,6 +467,27 @@ fun SettingsScreen(
             title = "Greeting name",
             subtitle = "Leave blank to show a time-of-day greeting only",
             onDismiss = { showNameSheet = false },
+            footer = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    WickSheetButton(
+                        label = "Cancel",
+                        primary = false,
+                        onClick = { showNameSheet = false },
+                        modifier = Modifier.weight(1f),
+                    )
+                    WickSheetButton(
+                        label = "Save",
+                        onClick = {
+                            onSetUserName(nameDraft.trim())
+                            showNameSheet = false
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            },
         ) {
             WickTextField(
                 value = nameDraft,
@@ -337,25 +495,6 @@ fun SettingsScreen(
                 label = "Your name",
                 placeholder = "e.g. Alex",
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                WickSheetButton(
-                    label = "Cancel",
-                    primary = false,
-                    onClick = { showNameSheet = false },
-                    modifier = Modifier.weight(1f),
-                )
-                WickSheetButton(
-                    label = "Save",
-                    onClick = {
-                        onSetUserName(nameDraft.trim())
-                        showNameSheet = false
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
         }
     }
 
@@ -366,35 +505,50 @@ fun SettingsScreen(
             title = "Rename place",
             subtitle = "Shown in your Home header and widgets",
             onDismiss = { showPlaceSheet = false },
+            footer = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    WickSheetButton(
+                        label = "Cancel",
+                        primary = false,
+                        onClick = { showPlaceSheet = false },
+                        modifier = Modifier.weight(1f),
+                    )
+                    WickSheetButton(
+                        label = "Save",
+                        enabled = trimmed.isNotEmpty(),
+                        onClick = {
+                            onRenameActivePlace(trimmed)
+                            showPlaceSheet = false
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            },
         ) {
             WickTextField(
                 value = placeDraft,
                 onValueChange = { if (it.length <= 32) placeDraft = it },
                 label = "Place name",
-                placeholder = "My Place, Dorm, Studio…",
+                placeholder = "My Home, Dorm, Studio",
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                WickSheetButton(
-                    label = "Cancel",
-                    primary = false,
-                    onClick = { showPlaceSheet = false },
-                    modifier = Modifier.weight(1f),
-                )
-                WickSheetButton(
-                    label = "Save",
-                    enabled = trimmed.isNotEmpty(),
-                    onClick = {
-                        onRenameActivePlace(trimmed)
-                        showPlaceSheet = false
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
         }
     }
+}
+
+@Composable
+private fun SettingsSectionHeader(label: String) {
+    val c = wickColors
+    Text(
+        text = label,
+        color = c.inkMuted,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = 1.sp,
+        modifier = Modifier.padding(start = 6.dp),
+    )
 }
 
 @Composable
@@ -404,20 +558,21 @@ private fun SettingsSection(
 ) {
     val c = wickColors
     val shape = RoundedCornerShape(22.dp)
+    val sheen = Brush.verticalGradient(
+        colors = if (c.isDark) {
+            listOf(Color.White.copy(alpha = 0.045f), Color.Transparent)
+        } else {
+            listOf(Color.White.copy(alpha = 0.60f), Color.Transparent)
+        },
+    )
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = label,
-            color = c.inkMuted,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 0.9.sp,
-            modifier = Modifier.padding(start = 6.dp),
-        )
+        SettingsSectionHeader(label)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
                 .background(c.card)
+                .background(sheen)
                 .border(1.dp, c.cardBorder, shape),
             content = content,
         )
@@ -425,12 +580,86 @@ private fun SettingsSection(
 }
 
 @Composable
-private fun SettingsHairline() {
+private fun SettingsIconBadge(
+    glyph: WickGlyph,
+    tint: Color,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(shape)
+            .background(tint.copy(alpha = 0.14f))
+            .border(1.dp, tint.copy(alpha = 0.28f), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        WickIcon(glyph = glyph, tint = tint, size = 17.dp)
+    }
+}
+
+@Composable
+private fun SettingsBentoTile(
+    glyph: WickGlyph,
+    iconTint: Color,
+    label: String,
+    value: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = wickColors
+    val shape = RoundedCornerShape(20.dp)
+    val sheen = Brush.verticalGradient(
+        colors = if (c.isDark) {
+            listOf(Color.White.copy(alpha = 0.045f), Color.Transparent)
+        } else {
+            listOf(Color.White.copy(alpha = 0.60f), Color.Transparent)
+        },
+    )
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(c.card)
+            .background(sheen)
+            .border(1.dp, c.cardBorder, shape)
+            .springPressable(isCard = true, onClick = onClick)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SettingsIconBadge(glyph = glyph, tint = iconTint)
+            WickIcon(glyph = WickGlyph.CHEVRON, tint = c.inkMuted, size = 13.dp)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = label,
+                color = c.inkMuted,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+            Text(
+                text = value,
+                color = c.ink,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsHairline(insetStart: Boolean = true) {
     val c = wickColors
     HorizontalDivider(
-        color = c.cardBorder.copy(alpha = 0.65f),
+        color = if (c.isDark) Color.White.copy(alpha = 0.07f) else c.cardBorder.copy(alpha = 0.55f),
         thickness = 1.dp,
-        modifier = Modifier.padding(start = 56.dp, end = 14.dp),
+        modifier = Modifier.padding(start = if (insetStart) 62.dp else 14.dp, end = 14.dp),
     )
 }
 
@@ -440,8 +669,9 @@ private fun SettingsRow(
     iconTint: Color,
     title: String,
     subtitle: String? = null,
-    trailingValue: String? = null,
-    trailingHighlight: Boolean = false,
+    badgeText: String? = null,
+    badgeAccent: Color = iconTint,
+    badgeContainer: Color = iconTint.copy(alpha = 0.14f),
     onClick: () -> Unit,
 ) {
     val c = wickColors
@@ -453,16 +683,11 @@ private fun SettingsRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(iconTint.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center,
+        SettingsIconBadge(glyph = glyph, tint = iconTint)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            WickIcon(glyph = glyph, tint = iconTint, size = 16.dp)
-        }
-        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 color = c.ink,
@@ -476,22 +701,33 @@ private fun SettingsRow(
                     text = subtitle,
                     color = c.inkMuted,
                     fontSize = 11.5.sp,
+                    lineHeight = 15.5.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        if (!trailingValue.isNullOrBlank()) {
-            Text(
-                text = trailingValue,
-                color = if (trailingHighlight) c.amber.accent else c.inkSoft,
-                fontSize = 12.5.sp,
-                fontWeight = if (trailingHighlight) FontWeight.ExtraBold else FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        if (!badgeText.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .height(28.dp)
+                    .clip(CircleShape)
+                    .background(badgeContainer)
+                    .border(1.dp, badgeAccent.copy(alpha = 0.38f), CircleShape)
+                    .padding(horizontal = 11.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = badgeText,
+                    color = badgeAccent,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                )
+            }
+        } else {
+            WickIcon(glyph = WickGlyph.CHEVRON, tint = c.inkMuted, size = 14.dp)
         }
-        WickIcon(glyph = WickGlyph.CHEVRON, tint = c.inkMuted, size = 14.dp)
     }
 }
 
@@ -509,22 +745,33 @@ private fun SettingsToggleItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .semantics { role = Role.Switch }
+            .springPressable(onClick = onToggle)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(iconTint.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center,
+        SettingsIconBadge(glyph = glyph, tint = iconTint)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            WickIcon(glyph = glyph, tint = iconTint, size = 16.dp)
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text(text = subtitle, color = c.inkMuted, fontSize = 11.5.sp)
+            Text(
+                text = title,
+                color = c.ink,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                color = c.inkMuted,
+                fontSize = 11.5.sp,
+                lineHeight = 15.5.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         SemanticSwitch(
             checked = checked,
@@ -559,28 +806,41 @@ private fun ThemePreviewCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .height(48.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(Brush.verticalGradient(listOf(swatchTop, swatchBottom)))
-                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp)),
+                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
         ) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .padding(start = 10.dp)
-                    .size(16.dp)
+                    .padding(start = 11.dp)
+                    .size(18.dp)
                     .clip(CircleShape)
                     .background(swatchOrb),
             )
-            Box(
+            Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(end = 10.dp)
-                    .width(28.dp)
-                    .height(6.dp)
-                    .clip(CircleShape)
-                    .background(swatchOrb.copy(alpha = 0.35f)),
-            )
+                    .padding(end = 11.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalAlignment = Alignment.End,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(34.dp)
+                        .height(5.dp)
+                        .clip(CircleShape)
+                        .background(swatchOrb.copy(alpha = 0.55f)),
+                )
+                Box(
+                    modifier = Modifier
+                        .width(22.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(swatchOrb.copy(alpha = 0.25f)),
+                )
+            }
         }
         Row(
             modifier = Modifier.fillMaxWidth(),

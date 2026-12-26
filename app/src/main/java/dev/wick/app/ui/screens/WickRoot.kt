@@ -217,6 +217,7 @@ fun WickRoot(repository: WickRepository) {
                         onRenameActivePlace = { repository.renamePlace(state.activePlace.id, it) },
                         onToggleCircadian = { repository.toggleCircadian() },
                         onToggleWarmGlow = { repository.toggleWarmGlow() },
+                        onToggleBrighterColors = { repository.toggleBrighterColors() },
                     )
                     "tab_1" -> PresetsScreen(
                         state = state,

@@ -4,10 +4,12 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.Socket
+import java.util.Collections
 
 /**
  * Abstraction over Android ConnectivityManager so local-LAN sockets can bypass active VPNs
@@ -29,6 +31,59 @@ class AndroidLanNetworkProvider(context: Context) : LanNetworkProvider {
     private val cm: ConnectivityManager? =
         context.applicationContext.getSystemService(ConnectivityManager::class.java)
 
+    @Volatile
+    private var cachedWifiNetwork: Network? = null
+
+    @Volatile
+    private var cachedVpnActive: Boolean? = null
+
+    private val activeVpnNetworks = Collections.synchronizedSet(mutableSetOf<Network>())
+
+    init {
+        cm?.let { manager ->
+            runCatching {
+                val wifiReq = NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    .build()
+                manager.registerNetworkCallback(
+                    wifiReq,
+                    object : ConnectivityManager.NetworkCallback() {
+                        override fun onAvailable(network: Network) {
+                            cachedWifiNetwork = network
+                        }
+
+                        override fun onLost(network: Network) {
+                            if (cachedWifiNetwork == network) {
+                                cachedWifiNetwork = findWifiNetwork()
+                            }
+                        }
+                    },
+                )
+            }
+            runCatching {
+                val vpnReq = NetworkRequest.Builder()
+                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
+                    .build()
+                manager.registerNetworkCallback(
+                    vpnReq,
+                    object : ConnectivityManager.NetworkCallback() {
+                        override fun onAvailable(network: Network) {
+                            activeVpnNetworks.add(network)
+                            cachedVpnActive = true
+                        }
+
+                        override fun onLost(network: Network) {
+                            activeVpnNetworks.remove(network)
+                            cachedVpnActive = activeVpnNetworks.isNotEmpty()
+                        }
+                    },
+                )
+            }
+        }
+    }
+
     private fun findWifiNetwork(): Network? {
         val manager = cm ?: return null
         @Suppress("DEPRECATION")
@@ -40,20 +95,45 @@ class AndroidLanNetworkProvider(context: Context) : LanNetworkProvider {
         }
     }
 
-    override fun wifiNetworkHandle(): Long? = findWifiNetwork()?.networkHandle
+    private fun currentWifiNetwork(): Network? {
+        cachedWifiNetwork?.let { return it }
+        return findWifiNetwork()?.also { cachedWifiNetwork = it }
+    }
+
+    override fun wifiNetworkHandle(): Long? = currentWifiNetwork()?.networkHandle
 
     override fun bindToWifi(socket: DatagramSocket): Long? {
-        val wifi = findWifiNetwork() ?: return null
+        val cached = cachedWifiNetwork
+        if (cached != null) {
+            val handle = runCatching {
+                cached.bindSocket(socket)
+                cached.networkHandle
+            }.getOrNull()
+            if (handle != null) return handle
+            cachedWifiNetwork = null
+        }
+        val fresh = findWifiNetwork() ?: return null
+        cachedWifiNetwork = fresh
         return runCatching {
-            wifi.bindSocket(socket)
-            wifi.networkHandle
+            fresh.bindSocket(socket)
+            fresh.networkHandle
         }.getOrNull()
     }
 
     override fun bindToWifi(socket: Socket): Boolean {
-        val wifi = findWifiNetwork() ?: return false
+        val cached = cachedWifiNetwork
+        if (cached != null) {
+            val ok = runCatching {
+                cached.bindSocket(socket)
+                true
+            }.getOrDefault(false)
+            if (ok) return true
+            cachedWifiNetwork = null
+        }
+        val fresh = findWifiNetwork() ?: return false
+        cachedWifiNetwork = fresh
         return runCatching {
-            wifi.bindSocket(socket)
+            fresh.bindSocket(socket)
             true
         }.getOrDefault(false)
     }
@@ -61,7 +141,7 @@ class AndroidLanNetworkProvider(context: Context) : LanNetworkProvider {
     override fun broadcastAddresses(): List<InetAddress> {
         val out = linkedSetOf<InetAddress>()
         val manager = cm
-        val wifi = findWifiNetwork()
+        val wifi = currentWifiNetwork()
         if (manager != null && wifi != null) {
             runCatching {
                 val props = manager.getLinkProperties(wifi) ?: return@runCatching
@@ -89,7 +169,7 @@ class AndroidLanNetworkProvider(context: Context) : LanNetworkProvider {
 
     override fun localSubnetPrefix(): String? {
         val manager = cm ?: return null
-        val wifi = findWifiNetwork() ?: return null
+        val wifi = currentWifiNetwork() ?: return null
         return runCatching {
             val props = manager.getLinkProperties(wifi) ?: return null
             props.linkAddresses.firstNotNullOfOrNull { linkAddr ->
@@ -105,6 +185,7 @@ class AndroidLanNetworkProvider(context: Context) : LanNetworkProvider {
     }
 
     override fun isVpnActive(): Boolean {
+        cachedVpnActive?.let { return it }
         val manager = cm ?: return false
         val active = runCatching { manager.activeNetwork }.getOrNull()
         if (active != null) {
